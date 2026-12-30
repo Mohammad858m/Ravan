@@ -1,0 +1,29 @@
+[Unit]
+Description=Ravan reverse port forwarder
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=ravan-tunnel
+Group=ravan-tunnel
+LoadCredential=config.json:/etc/ravan/config.json
+LoadCredential=cert.pem:/etc/ravan/cert.pem
+LoadCredential=key.pem:/etc/ravan/key.pem
+ExecStart=/usr/bin/python3 -E -s -B /opt/ravan/ravan.py %d/config.json
+Restart=always
+RestartSec=3
+LimitNOFILE=16384
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
