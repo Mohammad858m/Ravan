@@ -17,11 +17,12 @@ elif [[ "$(id -gn ravan-tunnel)" != ravan-tunnel || "$(id -u ravan-tunnel)" == 0
 fi
 install -d -m 755 /opt/ravan
 install -d -m 700 /etc/ravan
-install -m 644 game.py pulse.py ravan.py monitor.py menu.py panel.py panel.html panel.css panel.js /opt/ravan/
+install -m 644 game.py pulse.py ravan.py monitor.py menu.py public_panel.py gateway.py panel.py panel.html panel.css panel.js /opt/ravan/
 install -m 644 geist.woff2 geist-mono.woff2 geist-LICENSE.txt geist-mono-LICENSE.txt /opt/ravan/
 install -m 644 ravan.service /etc/systemd/system/ravan.service
 install -m 644 ravan@.service /etc/systemd/system/ravan@.service
-install -d -m 700 /etc/ravan-pairs
+install -d -m 700 /etc/ravan-pairs /etc/ravan-public
+install -m 644 ravan-public.service ravan-admin.socket ravan-admin.service ravan-renew.timer ravan-renew.service /etc/systemd/system/
 printf '%s\n' '#!/bin/sh' 'exec /usr/bin/python3 -E -s /opt/ravan/menu.py "$@"' > /usr/local/bin/ravan
 chmod 755 /usr/local/bin/ravan
 systemctl daemon-reload

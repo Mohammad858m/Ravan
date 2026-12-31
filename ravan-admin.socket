@@ -1,0 +1,9 @@
+[Unit]
+Description=Private Ravan administration socket
+
+[Socket]
+ListenStream=/run/ravan-admin.sock
+SocketGroup=ravan-admin
+SocketMode=0660
+RemoveOnStop=yes
+Backlog=16

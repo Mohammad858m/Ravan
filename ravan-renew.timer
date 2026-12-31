@@ -1,0 +1,10 @@
+[Unit]
+Description=Check Ravan panel certificate twice daily
+
+[Timer]
+OnCalendar=*-*-* 03,15:00:00
+RandomizedDelaySec=30min
+Persistent=yes
+
+[Install]
+WantedBy=timers.target

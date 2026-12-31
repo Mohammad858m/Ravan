@@ -4,7 +4,7 @@
 
 Ravan forwards user-selected ports to an existing service on a second host. The host running 3x-ui opens all inter-server connections. Keep authentication, subscriptions, client links and inbound settings in your panel.
 
-> **0.3 preview** · Smart and Pulse tested with V2Ray on Windows loopback. Linux service deployment still needs verification. No public-route comparison or independent security audit yet. Try an unused port before moving users.
+> **0.4 preview** · Smart and Pulse tested with V2Ray on Windows loopback. Linux service deployment still needs verification. No public-route comparison or independent security audit yet. Try an unused port before moving users.
 
 ```mermaid
 flowchart LR
@@ -15,9 +15,13 @@ flowchart LR
 
 Arrows show **who opens each connection**. Payload moves both ways. The user connects to `Iran:P`. With `443=2096`, the inbound listens on `127.0.0.1:2096`. The separate tunnel port `T` is for the dialer only.
 
+## [Public HTTPS console](docs/public.md)
+
+Choose **13** or run `sudo ravan public` on the server you want to manage. Enter its public IPv4 and an unused TCP port (default 9443). Ravan prints a link like `https://IP:PORT/RANDOM_PATH/` and a separate admin key after setup. No SSH forwarding is needed. Access persists after logout and reboot. Setup is opt-in. Allow TCP 80 for certificate validation and renewal. Restrict the panel port to trusted addresses whenever possible.
+
 ## [Private web console](docs/console.md)
 
-Run `sudo ravan panel` or choose **11**. Forward local TCP 9380 through SSH to 127.0.0.1:9380 on the server. Open [localhost](http://127.0.0.1:9380) and use the temporary key. Keep the SSH session open. Never publish the panel port or its key.
+Run `sudo ravan panel` or choose **11**. Forward local TCP 9380 through SSH to 127.0.0.1:9380 on the server. Open [localhost](http://127.0.0.1:9380) and use the temporary key. Keep the SSH session open. Keep 9380 and the session key private.
 
 Create and manage up to 24 local tunnels, change port mappings, see payload rates, compare RTT estimates and enter your Android Real Delay measurements. The console and CLI start in English. Click **فارسی** in the browser or enter **L** in the terminal for Persian.
 

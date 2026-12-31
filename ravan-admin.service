@@ -1,0 +1,16 @@
+[Unit]
+Description=Ravan authenticated local command handler
+Requires=ravan-admin.socket
+After=ravan-admin.socket
+
+[Service]
+ExecStart=/usr/bin/python3 -E -s -B /opt/ravan/public_panel.py controller
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=full
+ReadWritePaths=/etc/ravan /etc/ravan-pairs
+PrivateDevices=yes
+RestrictAddressFamilies=AF_UNIX AF_INET
+UMask=0077
+Restart=on-failure

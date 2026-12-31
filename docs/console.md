@@ -1,4 +1,6 @@
-# Ravan 0.3 · Private console
+# Ravan 0.4 · Private console
+
+For direct access without an SSH forward, see [public HTTPS setup](public.md).
 
 [راهنمای فارسی](../README_FA.md) · [Desktop preview](dashboard.png) · [Mobile preview](mobile.png) · [Persian preview](persian.png)
 

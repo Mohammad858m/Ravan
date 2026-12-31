@@ -1,0 +1,31 @@
+[Unit]
+Description=Ravan public HTTPS gateway
+After=network-online.target ravan-admin.socket
+Wants=network-online.target
+Requires=ravan-admin.socket
+
+[Service]
+DynamicUser=yes
+SupplementaryGroups=ravan-admin
+LoadCredential=endpoint.json:/etc/ravan-public/endpoint.json
+LoadCredential=fullchain.pem:/etc/ravan-public/fullchain.pem
+LoadCredential=privkey.pem:/etc/ravan-public/privkey.pem
+ExecStart=/opt/ravan-public-env/bin/python -E -s -B /opt/ravan/gateway.py
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+PrivateTmp=yes
+ProtectHome=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_UNIX
+RestrictSUIDSGID=yes
+MemoryMax=192M
+TasksMax=32
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

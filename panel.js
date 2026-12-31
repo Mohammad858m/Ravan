@@ -1,4 +1,5 @@
 "use strict";
+const online=location.protocol==='https:';
 const $=id=>document.getElementById(id), main=$('main'), modal=$('modal');
 let key='', selected='', nodes=[], timer, busy=false, syncing=false, samples=new Map(), mobile=new Map(), notice;
 let fa=localStorage.getItem('ravan-language')==='fa';
@@ -85,21 +86,21 @@ function header(){
  $('nav').innerHTML=key?[['main','grid',tr('نمای کلی','Overview')],['table','box',tr('تونل‌ها','Tunnels')],['measurement','phone',tr('تست موبایل','Phone test')]].map(([id,k,title])=>'<a href="#'+id+'">'+icon(k)+title+'</a>').join(''):'';
  $('exit').setAttribute('aria-label',tr('خروج','Sign out'));$('exit').textContent=tr('خروج','Sign out');$('exit').hidden=!key;
  $('exit').innerHTML=icon('out')+'<span>'+$('exit').textContent+'</span>';
- $('live').textContent=key?tr('پایش زنده','LOCAL · LIVE'):tr('اتصال محلی','SSH · LOCAL');
+ $('live').textContent=key?(online?tr('پایش زنده','HTTPS · LIVE'):tr('پایش زنده','LOCAL · LIVE')):online?tr('عمومی · HTTPS','PUBLIC · HTTPS'):tr('اتصال محلی','SSH · LOCAL');
 }
 function login(){
  clearInterval(timer);key='';nodes=[];selected='';samples.clear();mobile.clear();modal.close();modal.replaceChildren();header();
- main.innerHTML=`<form id="login" class="card login"><span class="tag">${tr('راوان / پنل خصوصی','RAVAN / PRIVATE CONSOLE')}</span>
+ main.innerHTML=`<form id="login" class="card login"><span class="tag">${online?tr('راوان / پنل عمومی','RAVAN / PUBLIC CONSOLE'):tr('راوان / پنل خصوصی','RAVAN / PRIVATE CONSOLE')}</span>
  <h1>${tr('ورود به پنل راوان','Access Ravan')}</h1>
- <p class="hint">${tr('در ترمینال سرور، دستور زیر را اجرا کنید. کلید موقت را وارد کنید و اتصال SSH را باز نگه دارید.','Run this on the server. Enter the temporary key and keep the forwarded SSH session open.')}</p>
- <div class="path" dir="ltr"><code><span class="mint">$</span> sudo ravan panel</code></div>
- <label>${tr('کلید موقت پنل','Temporary console key')}<input id="secret" required type="password" autocomplete="off" maxlength="128"></label>
+ <p class="hint">${online?tr('کلید مدیریت همین سرور را وارد کنید. برای دیدن کلید، دستور زیر را روی سرور اجرا کنید.','Enter the admin key for this server. Run this command on the server to view it.'):tr('در ترمینال سرور، دستور زیر را اجرا کنید. کلید موقت را وارد کنید و اتصال SSH را باز نگه دارید.','Run this on the server. Enter the temporary key and keep the forwarded SSH session open.')}</p>
+ <div class="path" dir="ltr"><code><span class="mint">$</span> sudo ravan ${online?'public show':'panel'}</code></div>
+ <label>${online?tr('کلید مدیریت','Admin key'):tr('کلید موقت پنل','Temporary console key')}<input id="secret" required type="password" autocomplete="off" maxlength="128"></label>
  <button class="primary">${tr('ورود به پنل','Open console')}</button></form>`;
  $('login').onsubmit=async ev=>{ev.preventDefault();key=$('secret').value.trim();$('secret').value='';try{const data=await api({action:'list'});nodes=data.nodes;dashboard();
  timer=setInterval(refresh,2000)}catch(x){login();flash(x.message)}};
 }
 async function api(body){
- const res=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+key},body:JSON.stringify(body),cache:'no-store'});
+ const res=await fetch('api',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+key},body:JSON.stringify(body),cache:'no-store'});
  if(!res.ok){
    if(res.status===401){login();throw Error(tr('کلید نامعتبر است','Invalid key'))}
    throw Error(res.status===429?tr('یک دقیقه صبر کنید','Wait one minute'):res.status===409?tr('سرویس اجرا نشد. وضعیت پورت و لاگ سرور را بررسی کنید.','Service error. Check port availability and server logs.'):tr('ورودی یا پورت‌ها را بررسی کنید. نام باید انگلیسی و یکتا باشد.','Check input, mapping, unique name and reserved ports.'))
@@ -221,7 +222,7 @@ main.onclick=ev=>{
 async function refresh(force=false){
  if(!key||(!force&&(syncing||busy)))return;
  syncing=true;
- try{const data=await api({action:'list'});if(!key)return;nodes=data.nodes;$('live').textContent=tr('پایش زنده','LOCAL · LIVE');$('live').classList.remove('dim');render()}
+ try{const data=await api({action:'list'});if(!key)return;nodes=data.nodes;$('live').textContent=(online?tr('پایش زنده','HTTPS · LIVE'):tr('پایش زنده','LOCAL · LIVE'));$('live').classList.remove('dim');render()}
  catch(err){$('live').textContent=tr('قطع ارتباط','OFFLINE');$('live').classList.add('dim');if(key){nodes=nodes.map(n=>({...n,stats:{}}));render()}}
  finally{syncing=false}
 }

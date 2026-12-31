@@ -36,6 +36,24 @@ def port(n):
     return n
 
 
+ENDPOINT = Path("/etc/ravan-public/endpoint.json")
+
+
+def used_ports(c):
+    return {c["tunnel"],*map(int,c["ports"]),*c["ports"].values()}
+
+
+def check_panel_ports(c):
+    reserved = {9380}
+    if ENDPOINT.is_file():
+        cfg = json.loads(ENDPOINT.read_text())
+        reserved.add(port(cfg["port"]))
+        if cfg["standalone"] and c["role"]=="iran" and ("80" in c["ports"] or c["tunnel"]==80):
+            raise ValueError("TCP 80 reserved for HTTPS renewal")
+    if reserved & used_ports(c):
+        raise ValueError("Panel port reserved")
+
+
 def mappings(raw):
     out = {}
     for part in raw.split(","):
@@ -171,8 +189,7 @@ def setup(iran):
             c = generate(folder,host,tunnel,ports,mode,pool)
         else:
             c = decode(getpass.getpass(tr("Paste private ravan:// link from Iran (hidden): ","لینک خصوصی سرور داخل را وارد کنید (مخفی) > ")).strip())
-        if 9380 in c["ports"].values() or c["tunnel"]==9380 or "9380" in c["ports"]:
-            raise ValueError("Port 9380 is reserved for the local console")
+        check_panel_ports(c)
         describe(c)
         preflight(c)
         if input(tr("Create this reverse tunnel? [y/N] ","تونل ساخته شود؟ [y/N] ")).lower()!="y":
@@ -216,14 +233,15 @@ def draw():
         print("  "+ink("▀"*(33 if width<70 else 66),"38;5;88")+"  "+ink("RV",white))
     else:
         print(ink("  R A V A N",red))
-    print(ink("  RAVAN   ",white)+ink("v0.3   ",red)+ink(tr("REVERSE TUNNEL  /  CONTROL","کنترل تونل معکوس"),grey))
+    print(ink("  RAVAN   ",white)+ink("v0.4   ",red)+ink(tr("REVERSE TUNNEL  /  CONTROL","کنترل تونل معکوس"),grey))
     items = [
         ("PAIR",[(1,"Setup Iran","public ports and pairing link"),
                  (2,"Setup Kharej","connect to an Iran entry")]),
         ("MONITOR",[(3,"Status","local service and connections"),
                     (4,"Live logs","follow the service journal"),
                     (5,"Setup link","private link for the dialer"),
-                    (11,"Web panel","dashboard, port editor and named tunnels"),
+                    (11,"Private panel","temporary session over SSH"),
+                    (13,"Public panel","HTTPS, custom port and random URL"),
                     (12,"Latency test","client TCP and tunnel RTT")]),
         ("MANAGE",[(6,"Restart","reconnect the primary tunnel"),(7,"Stop","stop forwarding"),
                   (8,"Start","bring the tunnel online"),(9,"Remove pair","delete primary credentials"),
@@ -233,7 +251,8 @@ def draw():
         items = [
             ("راه‌اندازی",[(1,"تنظیم داخل","ساخت لینک و انتخاب پورت"),(2,"تنظیم خارج","دریافت لینک خصوصی")]),
             ("پایش",[(3,"وضعیت","اتصال‌های تونل اصلی"),(4,"لاگ زنده","گزارش سرویس"),
-                    (5,"لینک اتصال","مخصوص سرور خارج"),(11,"پنل وب","مدیریت تونل‌ها و پورت‌ها"),
+                    (5,"لینک اتصال","مخصوص سرور خارج"),(11,"پنل خصوصی","نشست موقت با SSH"),
+                    (13,"پنل عمومی","HTTPS با پورت دلخواه و مسیر تصادفی"),
                     (12,"تست تأخیر","پایش کاربر و مسیر سرورها")]),
             ("مدیریت",[(6,"راه‌اندازی مجدد","اتصال مجدد"),(7,"توقف","توقف تونل اصلی"),
                       (8,"شروع","فعال‌سازی تونل اصلی"),(9,"حذف تنظیمات","حذف کلیدهای تونل اصلی"),
@@ -275,6 +294,14 @@ def menu():
     ROOT.mkdir(mode=0o700,exist_ok=True)
     language = ROOT/"language"
     FA = language.exists() and language.read_text().strip()=="fa"
+    if sys.argv[1:2]==["public"]:
+        from public_panel import manage
+        try:
+            return manage(sys.argv[2:])
+        except (ValueError,OSError,KeyError,subprocess.SubprocessError) as exc:
+            sys.exit(str(exc))
+        except (KeyboardInterrupt,EOFError):
+            sys.exit(1)
     if sys.argv[1:]==["panel"]:
         from panel import serve
         return serve()
@@ -290,6 +317,10 @@ def menu():
                 continue
             if key in [f"{i:02d}" for i in range(10)]:
                 key = str(int(key))
+            if key=="13":
+                from public_panel import manage
+                manage([])
+                continue
             if key=="11":
                 from panel import serve
                 serve()
@@ -328,9 +359,10 @@ def menu():
             return
         except KeyboardInterrupt:
             print()
-        except (KeyError,ValueError,OSError,TypeError,AttributeError,subprocess.CalledProcessError) as e:
+        except (KeyError,ValueError,OSError,TypeError,AttributeError,subprocess.SubprocessError) as e:
             print(tr("Setup error:","خطا در تنظیمات"),e)
 
 
 if __name__=="__main__":
+    sys.modules["menu"] = sys.modules[__name__]
     menu()

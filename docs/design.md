@@ -38,13 +38,16 @@ For profiles 1–4 the process limits are 2,048 UDP flows, 2,048 active TCP stre
 
 Review changes on both hosts before updating. Save a root-only copy of `/etc/ravan`. From your original checkout run `git pull --ff-only` and `sudo bash install.sh`. Leave the menu and restart both services during a maintenance window with `sudo systemctl restart ravan`. A restart interrupts active connections. Using a known earlier Git revision with the matching configuration reverses an upgrade.
 
-First remove each named pair in the web console on both servers, stop the panel, then retire the primary pair. To unpair, choose 9 and type `REMOVE` on each machine. This stops and disables that node and deletes its configuration and keys. To uninstall after unpairing, remove only the Ravan-owned files listed below. Keep any account or paths you have independently reused.
+For a public installation, see [panel shutdown and data locations](public.md) before uninstalling. First remove each named pair in the web console on both servers, stop the panel (`sudo ravan public off` for HTTPS), then retire the primary pair. To unpair, choose 9 and type `REMOVE` on each machine. This stops and disables that node and deletes its configuration and keys. To uninstall after unpairing, remove only the Ravan-owned files listed below. Keep any account or paths you have independently reused.
 
 ```bash
 sudo rm -f /etc/systemd/system/ravan@.service /etc/systemd/system/ravan.service /usr/local/bin/ravan
 sudo rm -f /opt/ravan/menu.py /opt/ravan/pulse.py /opt/ravan/game.py /opt/ravan/ravan.py
 sudo rm -f /opt/ravan/monitor.py /opt/ravan/panel.py /opt/ravan/panel.html /opt/ravan/panel.css /opt/ravan/panel.js
 sudo rm -f /opt/ravan/geist.woff2 /opt/ravan/geist-mono.woff2 /opt/ravan/geist-LICENSE.txt /opt/ravan/geist-mono-LICENSE.txt
+sudo rm -f /opt/ravan/public_panel.py /opt/ravan/gateway.py
+sudo rm -f /etc/systemd/system/ravan-public.service /etc/systemd/system/ravan-admin.service /etc/systemd/system/ravan-admin.socket
+sudo rm -f /etc/systemd/system/ravan-renew.service /etc/systemd/system/ravan-renew.timer
 sudo rm -f /etc/ravan/language
 sudo rmdir /opt/ravan /etc/ravan /etc/ravan-pairs
 sudo systemctl daemon-reload

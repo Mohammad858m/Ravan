@@ -1,0 +1,11 @@
+[Unit]
+Description=Renew the Ravan public panel IP certificate
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=/etc/ravan-public/endpoint.json
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -E -s -B /opt/ravan/public_panel.py renew
+UMask=0077
+TimeoutStartSec=10min

@@ -110,8 +110,7 @@ def create(name,body):
                 (d/p).write_text("unused on the dialer\n")
         else:
             raise ValueError("Unknown role")
-        if 9380 in c["ports"].values() or "9380" in c["ports"] or c["tunnel"]==9380:
-            raise ValueError("Panel port reserved")
+        menu.check_panel_ports(c)
         for p in ("key.pem","cert.pem"):
             (d/p).replace(dest/p)
         save(dest/"config.json",json.dumps(c).encode())
@@ -123,8 +122,7 @@ def create(name,body):
 def edit(name,c,body):
     update = menu.validate(dict(c,tunnel=int(body["tunnel"]),mode=body["mode"],
                                 pool=int(body["pool"]),ports=menu.mappings(body["ports"])))
-    if 9380 in update["ports"].values() or "9380" in update["ports"] or update["tunnel"]==9380:
-        raise ValueError("Panel port reserved")
+    menu.check_panel_ports(update)
     path = folder(name)/"config.json"
     previous = path.read_bytes()
     save(path,json.dumps(update).encode())
@@ -204,6 +202,14 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(200,(HERE/file).read_bytes(),kind)
 
     def do_POST(self):
+        try:
+            length = int(self.headers.get("Content-Length","0"))
+        except ValueError:
+            return self.reply(400,{})
+        if not 0<length<=16384:
+            return self.reply(413,{})
+        # Consume the bounded body before closing even on a rejected request.
+        raw = self.rfile.read(length)
         if not self.allowed() or self.path!="/api" or self.headers.get_content_type()!="application/json":
             return self.reply(403,{})
         now = time.monotonic()
@@ -217,10 +223,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.server.failed.append(now)
             return self.reply(401,{})
         try:
-            length = int(self.headers.get("Content-Length","0"))
-            if not 0<length<=16384:
-                return self.reply(413,{})
-            body = json.loads(self.rfile.read(length))
+            body = json.loads(raw)
             with LOCK:
                 data = handle(body)
             self.reply(200,data)
