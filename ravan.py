@@ -13,6 +13,7 @@ import sys
 import time
 
 from game import Game
+from pulse import Pulse
 
 ERRORS = (OSError, TimeoutError, aio.IncompleteReadError, aio.TimeoutError)
 LOCAL = "127.0.0.1"
@@ -68,6 +69,7 @@ class Tunnel:
         self.iran = c["role"]=="iran"
         self.ports = {int(k):v for k,v in c["ports"].items()}
         self.udp = Game(c) if c["mode"]!="tcp" else None
+        self.pulse = Pulse(self.iran, self.ports, self.udp) if c["mode"]=="pulse" else None
         self.token = bytes.fromhex(c["token"])
         self.ready = aio.Queue(maxsize=c["pool"]*2)
         self.active = self.failed = self.waiting = 0
@@ -97,7 +99,10 @@ class Tunnel:
                 return
             if hello[:4]==b"RV1G" and self.udp:
                 await self.udp.session(r,w)
-            elif hello[:4]==b"RV1T" and not self.ready.full():
+            elif hello[:4]==b"RV2P" and self.pulse:
+                if len(self.pulse.trunks) < self.c["pool"] * 2:
+                    await self.pulse.attach(r,w)
+            elif hello[:4]==b"RV1T" and not self.pulse and not self.ready.full():
                 self.ready.put_nowait((r,w))
                 pooled = True
         except ERRORS:
@@ -107,6 +112,8 @@ class Tunnel:
                 w.close()
 
     async def forward(self,port,r,w):
+        if self.pulse:
+            return await self.pulse.forward(port,r,w)
         other = None
         if self.waiting>=256 or self.active>=2048:
             w.close()
@@ -161,10 +168,12 @@ class Tunnel:
                 cert = w.get_extra_info("ssl_object").getpeercert(binary_form=True)
                 if not secrets.compare_digest(hashlib.sha256(cert).hexdigest(),self.c["pin"]):
                     raise OSError("certificate mismatch")
-                w.write((b"RV1G" if is_game else b"RV1T")+self.token)
+                w.write((b"RV1G" if is_game else b"RV2P" if self.pulse else b"RV1T")+self.token)
                 await w.drain()
                 if is_game:
                     await self.udp.session(r,w)
+                elif self.pulse:
+                    await self.pulse.attach(r,w)
                 else:
                     port = int.from_bytes(await r.readexactly(2),"big")
                     if port not in self.ports or self.active>=2048:
@@ -204,6 +213,9 @@ class Tunnel:
                     w.close()
                 else:
                     self.ready.put_nowait((r,w))
+        if self.pulse:
+            return dict(role=self.c["role"],mode="pulse",trunks=len(self.pulse.trunks),
+                        active_tcp=len(self.pulse.streams),errors=self.failed,**self.udp.status())
         return dict(role=self.c["role"],active_tcp=self.active,errors=self.failed,
                     warm=self.ready.qsize() if self.iran else None,
                     **(self.udp.status() if self.udp else {}))

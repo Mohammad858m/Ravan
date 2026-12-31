@@ -17,7 +17,7 @@ elif [[ "$(id -gn ravan-tunnel)" != ravan-tunnel || "$(id -u ravan-tunnel)" == 0
 fi
 install -d -m 755 /opt/ravan
 install -d -m 700 /etc/ravan
-install -m 644 game.py ravan.py menu.py /opt/ravan/
+install -m 644 game.py pulse.py ravan.py menu.py /opt/ravan/
 install -m 644 ravan.service /etc/systemd/system/ravan.service
 printf '%s\n' '#!/bin/sh' 'exec /usr/bin/python3 -E -s /opt/ravan/menu.py "$@"' > /usr/local/bin/ravan
 chmod 755 /usr/local/bin/ravan

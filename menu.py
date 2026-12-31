@@ -19,7 +19,7 @@ ROOT = Path("/etc/ravan")
 CONFIG = ROOT/"config.json"
 UNIT = "ravan.service"
 PREFIX = "ravan://"
-MODES = ("tcp","auto","game","speed")
+MODES = ("tcp","auto","game","speed","pulse")
 
 
 def port(n):
@@ -108,6 +108,47 @@ def preflight(c):
                     print(f"Warning: no TCP inbound yet on 127.0.0.1:{p}")
 
 
+def profile():
+    print("1 TCP only   2 Auto TCP+UDP   3 Game TCP+UDP   4 Speed TCP+UDP")
+    print("5 Pulse (experimental) - shared reverse TLS trunks + early UDP copies for TCP")
+    mode = MODES[int_choice(input("Profile [5]: ") or "5")-1]
+    pool = (int(input("Persistent TLS trunks 1..64 [4]: ") or 4) if mode=="pulse"
+            else int(input("Warm TCP connections 1..64 [8]: ") or 8))
+    return mode, pool
+
+
+def int_choice(s):
+    if s not in ("1","2","3","4","5"):
+        raise ValueError("Choose 1..5")
+    return int(s)
+
+
+def change_profile(c):
+    mode, pool = profile()
+    updated = validate(dict(c,mode=mode,pool=pool))
+    describe(updated)
+    print("Use matching settings on BOTH nodes. Restart disconnects active clients.")
+    if mode != "tcp" and c["mode"] == "tcp":
+        print("This also exposes the mapped UDP ports. Check every destination first.")
+    if input("Apply on this host and restart? [y/N] ").lower() != "y":
+        return
+    previous = CONFIG.read_bytes()
+    def write(data):
+        with tempfile.NamedTemporaryFile(dir=ROOT,delete=False) as f:
+            f.write(data)
+        Path(f.name).replace(CONFIG)
+    write((json.dumps(updated,indent=2)+"\n").encode())
+    try:
+        subprocess.run(["systemctl","restart",UNIT],check=True)
+        time.sleep(1)
+        subprocess.run(["systemctl","is-active",UNIT],check=True)
+    except (OSError,subprocess.CalledProcessError,KeyboardInterrupt):
+        write(previous)
+        subprocess.run(["systemctl","restart",UNIT],check=False)
+        raise
+    print("Local service restarted. Verify both nodes under Status.")
+
+
 def setup(iran):
     if CONFIG.exists():
         print("One pair is supported. Remove the existing configuration before pairing again.")
@@ -118,9 +159,7 @@ def setup(iran):
             host = input("Iran IPv4 / domain: ").strip()
             tunnel = port(input("Reverse tunnel port [24443]: ") or 24443)
             ports = mappings(input("Forwarded ports [443] (e.g. 443,8443=2096,9000-9002): ") or "443")
-            print("1 TCP only (VLESS/TCP)   2 Auto TCP+UDP   3 Game TCP+UDP   4 Speed TCP+UDP")
-            mode = {"1":"tcp","2":"auto","3":"game","4":"speed"}[input("Profile [2]: ") or "2"]
-            pool = int(input("Warm TCP connections 1..64 [8]: ") or 8)
+            mode, pool = profile()
             c = generate(folder,host,tunnel,ports,mode,pool)
         else:
             c = decode(getpass.getpass("Paste private ravan:// link from Iran (hidden): ").strip())
@@ -152,10 +191,11 @@ def menu():
     os.umask(0o077)
     ROOT.mkdir(mode=0o700,exist_ok=True)
     while True:
-        print("\n   R A V A N    /    Reverse tunnel    0.1 preview")
+        print("\n   R A V A N    /    Reverse tunnel    0.2 preview")
         print("1 Setup Iran       2 Setup Kharej       3 Status & path quality")
         print("4 Live logs        5 Show setup link    6 Restart")
-        print("7 Stop             8 Start              9 Remove pair     0 Exit")
+        print("7 Stop             8 Start              9 Remove pair")
+        print("10 Change profile & restart             0 Exit")
         try:
             key = input("Select: ").strip()
             if key=="0":
@@ -173,6 +213,8 @@ def menu():
                 subprocess.run(["journalctl","--no-pager","-u",UNIT,"-n","4","-o","cat"])
                 if c["role"]=="kharej":
                     preflight(c)
+            elif key=="10":
+                change_profile(c)
             elif key=="4":
                 subprocess.run(["journalctl","-fu",UNIT,"-n","15","-o","cat"])
             elif key=="5" and c["role"]=="iran":

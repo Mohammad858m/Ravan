@@ -68,6 +68,7 @@ class Game:
         self.iran = c["role"] == "iran"
         self.ports = {int(k):v for k,v in c["ports"].items()}
         self.mode = c["mode"]
+        self.pulse = None
         self.addr = (c["host"], c["tunnel"])
         self.writer = self.peer = self.udp = None
         self.flows, self.clients, self.listeners = {}, {}, {}
@@ -106,7 +107,7 @@ class Game:
         f.last = time.monotonic()
         packet = HEADER.pack(b"D",f.port,f.ident,f.seq)+payload
         can_udp = (not self.iran or self.peer) and len(payload) <= NATIVE_LIMIT
-        race = self.mode=="game" or (self.mode=="auto" and self.unstable)
+        race = self.mode=="game" or (self.mode in ("auto","pulse") and self.unstable)
         if can_udp and (self.native or (race and len(payload)<=384)):
             self.send(0,packet)
             if self.native and not (race and len(payload)<=384):
@@ -161,7 +162,9 @@ class Game:
             self.creating.pop(ident,None)
 
     def receive(self,lane,msg):
-        if msg[:1] == b"P" and len(msg)==9:
+        if lane == 0 and msg[:1] == b"S" and self.pulse:
+            self.pulse.receive(msg)
+        elif msg[:1] == b"P" and len(msg)==9:
             self.send(lane,b"R"+msg[1:])
         elif msg[:1] == b"R" and len(msg)==9:
             started = self.pending[lane].pop(msg[1:],None)

@@ -4,6 +4,8 @@ Ravan is a single-pair IPv4 reverse forwarder. It has no destination specified b
 
 ## Data paths
 
+[Pulse](pulse.md) uses multiplexed persistent trunks with ordered UDP copies. Steps 1–2 below describe the other four profiles. The UDP association is common to all UDP-enabled modes.
+
 1. Kharej opens the configured number of TLS 1.3 sockets to Iran, verifies the exact DER certificate SHA-256 pin, then sends the role and a random 32-byte pairing secret inside TLS.
 2. Iran assigns one ready socket to each incoming TCP stream and sends a two-byte public port. The dialer connects to the matching loopback port and replenishes the pool. Length-prefixed chunks support independent half-closes. Connections are not multiplexed together.
 3. UDP-enabled profiles maintain an extra reverse TLS connection. At session creation Iran generates two fresh 256-bit AES-GCM keys and delivers them over this authenticated connection. Each direction has its own monotonically increasing 96-bit nonce sequence. Authenticated datagrams teach Iran the peer address. The Kharej host initiates UDP.
@@ -14,6 +16,7 @@ Ravan is a single-pair IPv4 reverse forwarder. It has no destination specified b
 
 | Profile | Healthy path | On loss |
 |---|---|---|
+| [Pulse](pulse.md) | Shared TLS trunks and optional UDP copies of small TCP fragments | Ordered TLS fallback |
 | TCP | One warm connection per stream | Refill the pool for new streams |
 | Auto | Native UDP for payloads up to 1250 bytes | Duplicate small packets if any of the last six UDP samples timed out or their RTT spread exceeds 25 ms |
 | Game | Race payloads up to 384 bytes | First copy wins. Larger payloads follow the primary lane |
@@ -21,7 +24,7 @@ Ravan is a single-pair IPv4 reverse forwarder. It has no destination specified b
 
 Two successive successful probes enable native UDP. Two successive misses mark it unavailable. Larger packets above 1250 bytes use the backup, up to 65,000 bytes. The TLS control session is required for both lanes. A congested backup can delay packets. There is no latency guarantee or multipath routing requirement.
 
-The current process limits are 2,048 UDP flows, 2,048 active TCP streams per side, 256 queued incoming TCP requests, a 3-second ready-socket wait and 120-second idle expiry for UDP. A half-closed TCP stream can drain for up to 60 seconds. Python event-loop and crypto overhead can limit throughput. Tune against CPU measurements. This preview has no per-source flood protection. Restrict ingress at the host or provider. Never forward an unauthenticated management or amplification service.
+For profiles 1–4 the process limits are 2,048 UDP flows, 2,048 active TCP streams per side, 256 queued incoming TCP requests, a 3-second ready-socket wait and 120-second idle expiry for UDP. A half-closed TCP stream can drain for up to 60 seconds. Python event-loop and crypto overhead can limit throughput. Tune against CPU measurements. This preview has no per-source flood protection. Restrict ingress at the host or provider. Never forward an unauthenticated management or amplification service.
 
 ## Credentials and trust
 
@@ -39,7 +42,7 @@ To unpair, choose 9 and type `REMOVE` on each machine. This stops and disables t
 
 ```bash
 sudo rm -f /etc/systemd/system/ravan.service /usr/local/bin/ravan
-sudo rm -f /opt/ravan/menu.py /opt/ravan/game.py /opt/ravan/ravan.py
+sudo rm -f /opt/ravan/menu.py /opt/ravan/pulse.py /opt/ravan/game.py /opt/ravan/ravan.py
 sudo rmdir /opt/ravan /etc/ravan
 sudo systemctl daemon-reload
 sudo userdel ravan-tunnel

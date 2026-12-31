@@ -1,5 +1,16 @@
 # تست و عیب‌یابی | Testing
 
+## آزمایش Pulse
+
+در این پروفایل به جای تعداد اتصال آماده، `trunks` و `active_tcp` را بررسی کنید. اگر `trunks` صفر است، نسخه و پروفایل دو سمت را تطبیق دهید. تفسیر شمارنده‌ها و روش تست در [راهنمای Pulse](pulse.md) آمده است.
+
+```bash
+python3 test_menu.py
+python3 test_pulse.py /absolute/path/to/v2ray
+```
+
+The Pulse tests passed on Windows loopback with Python 3.13 and V2Fly 5.53.0. They covered VLESS over TCP, Shadowsocks over TCP and UDP, duplicate suppression, interrupted UDP, missing prefix copies and 32 streams on two trunks. Profile switch and rollback were checked with mocked systemd calls. Live Linux deployment of Pulse is still unverified.
+
 ## روی دو سرور
 
 بعد از فعال شدن هر دو سمت، روی داخل از گزینهٔ ۳ استفاده کنید یا این دستورات را اجرا کنید.
@@ -60,4 +71,4 @@ On hosts that disable unprivileged namespaces use an isolated test VM. The test 
 | Deliberately suppress UDP traffic, restore it, reuse the original TCP stream and UDP mapping | Passed in Game profile |
 | V2Fly 5.53.0 Shadowsocks client and inbound, TCP and UDP | Passed |
 
-These checks ran on one Linux kernel under WSL2. The test intentionally drops traffic, so its final loss percentage is not a baseline. No comparison on public links, full 3x-ui installation, or live two-host systemd rollout has been performed.
+The original Game checks ran on one Linux kernel under WSL2. The test intentionally drops traffic, so its final loss percentage is not a baseline. No comparison on public links, full 3x-ui installation, or live two-host systemd rollout has been performed.

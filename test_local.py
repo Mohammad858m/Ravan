@@ -18,10 +18,15 @@ HOME, AWAY = "127.0.0.2","127.0.0.1"
 
 
 async def echo(r,w):
-    while data:=await r.read(65536):
-        w.write(data)
-        await w.drain()
-    w.close()
+    try:
+        while data:=await r.read(65536):
+            w.write(data)
+            await w.drain()
+    except ConnectionResetError:
+        # The local V2Ray subprocess can be stopped after the byte checks.
+        pass
+    finally:
+        w.close()
 
 
 def v2ray(core,folder):
