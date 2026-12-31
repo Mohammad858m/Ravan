@@ -1,4 +1,5 @@
 """Optional public HTTPS panel. Only the local socket controller performs privileged operations."""
+import hashlib
 import ipaddress
 import json
 import os
@@ -9,6 +10,7 @@ import socket
 import ssl
 import subprocess
 import sys
+import tempfile
 import time
 
 import menu
@@ -78,7 +80,7 @@ def prepare():
             run("apt-get","install","-y","--no-install-recommends","python3-venv","ca-certificates")
             run(*make)
         run(ENV/"bin/python","-m","pip","install","--disable-pip-version-check","--upgrade",
-            "aiohttp>=3.13,<4","certbot>=5.4,<6")
+            "aiohttp>=3.13,<4")
     finally:
         os.umask(mask)
 
@@ -102,7 +104,37 @@ def install_cert(ip):
     return changed
 
 
+def self_signed(ip):
+    """Issue a non-CA leaf for this panel IP without touching any listening port."""
+    ip = str(ipaddress.IPv4Address(ip))
+    with tempfile.TemporaryDirectory(dir=BASE) as tmp:
+        cert,key = Path(tmp)/"fullchain.pem",Path(tmp)/"privkey.pem"
+        run("openssl","req","-x509","-newkey","ec","-pkeyopt","ec_paramgen_curve:P-256",
+            "-sha256","-nodes","-days","365","-subj","/CN=Ravan Panel",
+            "-addext","subjectAltName=IP:"+ip,"-addext","basicConstraints=critical,CA:FALSE",
+            "-addext","keyUsage=critical,digitalSignature","-addext","extendedKeyUsage=serverAuth",
+            "-keyout",key,"-out",cert)
+        ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER).load_cert_chain(cert,key)
+        run("openssl","verify","-purpose","sslserver","-verify_ip",ip,"-CAfile",cert,cert)
+        for path in (key,cert):
+            panel.save(BASE/path.name,path.read_bytes())
+
+
+def fingerprint():
+    cert = ssl.PEM_cert_to_DER_cert((BASE/"fullchain.pem").read_text())
+    return hashlib.sha256(cert).digest().hex(":").upper()
+
+
 def renew():
+    c = settings()
+    if c.get("self_signed"):
+        valid = subprocess.run(["openssl","x509","-in",BASE/"fullchain.pem","-noout",
+                                "-checkend",str(14*86400)],stdout=subprocess.DEVNULL)
+        if valid.returncode:
+            self_signed(c["ip"])
+            run("systemctl","try-restart",WEB)
+        return
+    # Existing 0.4 ACME installations keep their trusted certificates until migrated.
     certbot("renew","--cert-name","ravan-ip","--quiet")
     if install_cert(settings()["ip"]):
         run("systemctl","try-restart",WEB)
@@ -118,8 +150,9 @@ def validate_port(port):
         sock.bind(("0.0.0.0",port))
 
 
-def credentials(ip,port,standalone):
-    data = dict(ip=ip,port=port,path=secrets.token_urlsafe(24),standalone=standalone)
+def credentials(ip,port,standalone,self_signed=False):
+    data = dict(ip=ip,port=port,path=secrets.token_urlsafe(24),standalone=standalone,
+                self_signed=self_signed)
     panel.save(BASE/"login",secrets.token_urlsafe(32).encode())
     panel.save(menu.ENDPOINT,json.dumps(data).encode())
 
@@ -127,12 +160,16 @@ def credentials(ip,port,standalone):
 def show():
     c = settings()
     print(f"\nhttps://{c['ip']}:{c['port']}/{c['path']}/")
+    if c.get("self_signed"):
+        print(tr("Self-signed certificate. Check the browser fingerprint before signing in.",
+                 "گواهی خودامضاست. قبل از ورود، اثر انگشت گواهی مرورگر را تطبیق دهید."))
+        print("SHA-256",fingerprint())
     print(tr("Admin key (keep private)","کلید مدیریت را خصوصی نگه دارید"),(BASE/"login").read_text())
 
 
 def probe():
     c = settings()
-    ctx = ssl.create_default_context()
+    ctx = ssl.create_default_context(cafile=str(BASE/"fullchain.pem")) if c.get("self_signed") else ssl.create_default_context()
     for _ in range(20):
         try:
             with socket.create_connection(("127.0.0.1",c["port"]),timeout=2) as conn:
@@ -162,33 +199,15 @@ def setup():
         raise ValueError("Use a public IPv4 address")
     port = int(input(tr("Panel TCP port [9443] > ","پورت پنل [9443] > ")).strip() or 9443)
     validate_port(port)
-    print(tr("Allow TCP 80 for HTTP validation and renewals. Allow the panel port from trusted IPs.",
-             "پورت ۸۰ را برای صدور و تمدید باز کنید. پورت پنل را به آی‌پی‌های مورد اعتماد محدود کنید."))
-    root = input(tr("Existing HTTP webroot for this IP [Enter if port 80 is free] > ",
-                    "پوشهٔ وب‌سرور این آی‌پی [اگر پورت ۸۰ آزاد است Enter بزنید] > ")).strip()
-    if root:
-        if not Path(root).is_absolute() or not Path(root).is_dir():
-            raise ValueError("Use the absolute path of the existing HTTP webroot")
-        auth = ["--webroot","--webroot-path",root]
-    else:
-        with socket.socket() as sock:
-            sock.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1)
-            try:
-                sock.bind(("0.0.0.0",80))
-            except OSError as exc:
-                raise ValueError("TCP 80 busy. Use the existing HTTP webroot.") from exc
-        auth = ["--standalone"]
-    print(tr("Installs Certbot and aiohttp. The certificate publicly lists this IP.",
-             "بسته‌های Certbot و aiohttp نصب می‌شوند. آی‌پی در گواهی عمومی ثبت می‌شود."))
-    print("https://letsencrypt.org/repository/")
-    if input(tr("Accept the Let's Encrypt Subscriber Agreement and enable public HTTPS? [y/N] ",
-                "قرارداد Let’s Encrypt را می‌پذیرید و پنل عمومی فعال شود؟ [y/N] ")).strip().lower()!="y":
+    print(tr("HTTPS uses only the selected port with a local self-signed certificate.",
+             "پنل HTTPS با گواهی خودامضا فقط از همین پورت استفاده می‌کند."))
+    print(tr("Restrict this port to trusted IPs. Setup installs aiohttp in a dedicated environment.",
+             "دسترسی به این پورت را به آی‌پی‌های مطمئن محدود کنید. aiohttp در محیط جدا نصب می‌شود."))
+    if input(tr("Enable public HTTPS? [y/N] ","پنل عمومی فعال شود؟ [y/N] ")).strip().lower()!="y":
         return
     prepare()
-    certbot("certonly","--agree-tos","--register-unsafely-without-email","--cert-name","ravan-ip",
-            "--preferred-profile","shortlived","--ip-address",str(ip),*auth)
-    install_cert(str(ip))
-    credentials(str(ip),port,not root)
+    self_signed(str(ip))
+    credentials(str(ip),port,False,True)
     start()
 
 
@@ -214,13 +233,31 @@ def manage(args):
     if not menu.ENDPOINT.exists():
         raise ValueError("Run sudo ravan public first")
     c = settings()
+    if args==["selfsigned"]:
+        if c.get("self_signed"):
+            return show()
+        if input(tr("Replace the existing ACME certificate with a self-signed certificate? [y/N] ",
+                    "گواهی معتبر فعلی با گواهی خودامضا جایگزین شود؟ [y/N] ")).strip().lower()!="y":
+            return
+        run("systemctl","stop",TIMER,"ravan-renew.service")
+        try:
+            self_signed(c["ip"])
+            c.update(self_signed=True,standalone=False)
+            panel.save(menu.ENDPOINT,json.dumps(c).encode())
+        finally:
+            if subprocess.run(["systemctl","is-enabled","--quiet",TIMER]).returncode==0:
+                run("systemctl","start",TIMER)
+        run("systemctl","try-restart",WEB)
+        if subprocess.run(["systemctl","is-active","--quiet",WEB]).returncode==0:
+            probe()
+        return show()
     if args==["on"]:
         renew()
         return start()
     if subprocess.run(["systemctl","is-active","--quiet",WEB]).returncode:
         raise ValueError("Panel inactive. Run sudo ravan public on")
     if args==["rotate"]:
-        credentials(c["ip"],c["port"],c["standalone"])
+        credentials(c["ip"],c["port"],c["standalone"],c.get("self_signed",False))
         run("systemctl","restart",WEB)
     elif args==["port"]:
         port = int(input(tr("New TCP port > ","پورت جدید > ")))
@@ -229,7 +266,7 @@ def manage(args):
         panel.save(menu.ENDPOINT,json.dumps(c).encode())
         run("systemctl","restart",WEB)
     elif args!=["show"]:
-        raise ValueError("sudo ravan public [show|rotate|off|on|port]")
+        raise ValueError("sudo ravan public [show|rotate|off|on|port|selfsigned]")
     probe()
     show()
 

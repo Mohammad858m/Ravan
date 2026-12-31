@@ -29,7 +29,7 @@ async def exchange(pair, data):
     assert await aio.wait_for(r.readexactly(len(data)),5) == data
 
 
-async def vless(core, folder):
+async def vless(core, folder, xray=None):
     # Plain VLESS is used strictly on loopback inside this test.
     uid = str(uuid.uuid4())
     server = dict(inbounds=[dict(listen=AWAY,port=18081,protocol="vless",
@@ -39,13 +39,18 @@ async def vless(core, folder):
         settings=dict(address=AWAY,port=18080,network="tcp"))],
         outbounds=[dict(protocol="vless",settings=dict(vnext=[dict(address=HOME,
             port=18081,users=[dict(id=uid,encryption="none")])]))])
+    if xray:
+        client["outbounds"][0]["settings"] = dict(address=HOME,port=18081,id=uid,encryption="none")
     children = []
     try:
         for i,cfg in enumerate((server,client)):
             path = folder/f"vless{i}.json"
             path.write_text(json.dumps(cfg))
-            subprocess.run([core,"test","-c",str(path)],check=True,stdout=subprocess.DEVNULL)
-            children.append(subprocess.Popen([core,"run","-c",str(path)],stdout=subprocess.DEVNULL))
+            # Xray is an optional client only. Keep the loopback echo fixture on V2Fly.
+            binary = xray if i and xray else core
+            check = ["run","-test"] if i and xray else ["test"]
+            subprocess.run([binary,*check,"-c",str(path)],check=True)
+            children.append(subprocess.Popen([binary,"run","-c",str(path)],stdout=subprocess.DEVNULL))
         await aio.sleep(1)
         assert all(proc.poll() is None for proc in children)
         pair = await aio.open_connection(AWAY,18082)
@@ -54,7 +59,7 @@ async def vless(core, folder):
         pair[1].close()
         await pair[1].wait_closed()
         await aio.sleep(.15)
-        print("V2Ray VLESS TCP client + inbound over Pulse OK")
+        print("Xray" if xray else "V2Ray","VLESS TCP client + V2Fly inbound over Pulse OK")
     finally:
         for proc in children:
             proc.terminate()
@@ -158,6 +163,9 @@ async def verify(folder,core=None):
                 proc.wait(timeout=4)
         await vless(core,folder)
         await wait_for(lambda: not iran.pulse.streams and not kh.pulse.streams)
+        if os.getenv("TEST_XRAY_CORE"):
+            await vless(core,folder,xray=os.environ["TEST_XRAY_CORE"])
+            await wait_for(lambda: not iran.pulse.streams and not kh.pulse.streams)
     server.close()
     udp.close()
     metrics = iran.meter.report(iran.udp)

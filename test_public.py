@@ -4,7 +4,6 @@ import json
 from pathlib import Path
 import socket
 import ssl
-import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -47,17 +46,33 @@ class PublicPanel(unittest.IsolatedAsyncioTestCase):
             run.assert_called_once_with("systemctl","try-restart","ravan-public.service")
             self.assertEqual(acme.call_count,2)
 
+    def test_setup_single_port(self):
+        with patch("builtins.input",side_effect=["8.8.8.8","14321","y"]), \
+                patch.object(public,"validate_port") as check,patch.object(public,"prepare"), \
+                patch.object(public,"start") as start,patch.object(public,"certbot") as acme, \
+                patch.object(public.socket,"socket",side_effect=AssertionError("unexpected bind")):
+            public.setup()
+            check.assert_called_once_with(14321)
+            start.assert_called_once()
+            cfg = public.settings()
+            self.assertTrue(cfg["self_signed"])
+            self.assertFalse(cfg["standalone"])
+            self.assertEqual(cfg["port"],14321)
+            menu.check_panel_ports(dict(role="iran",ports={"80":80},tunnel=24443))
+            before = public.fingerprint()
+            public.renew()
+            self.assertEqual(before,public.fingerprint())
+            acme.assert_not_called()
+
     async def test_gateway(self):
-        cert,key = self.root/"cert.pem",self.root/"key.pem"
-        subprocess.run(["openssl","req","-x509","-newkey","ec","-pkeyopt","ec_paramgen_curve:P-256",
-                        "-nodes","-days","1","-subj","/CN=localhost","-addext","subjectAltName=IP:127.0.0.1",
-                        "-keyout",str(key),"-out",str(cert)],check=True,stderr=subprocess.DEVNULL)
+        cert,key = self.root/"fullchain.pem",self.root/"privkey.pem"
+        public.self_signed("127.0.0.1")
         async def dispatch(data):
             return public.handle_rpc(data)
         sock = socket.socket()
         sock.bind(("127.0.0.1",0))
         port = sock.getsockname()[1]
-        public.credentials("127.0.0.1",port,True)
+        public.credentials("127.0.0.1",port,False,True)
         cfg = public.settings()
         login = (self.root/"login").read_text()
         self.assertNotIn(login,json.dumps(cfg))
@@ -66,8 +81,7 @@ class PublicPanel(unittest.IsolatedAsyncioTestCase):
         self.addAsyncCleanup(runner.cleanup)
         await web.SockSite(runner,sock,ssl_context=gateway.tls(cert,key)).start()
         ctx = ssl.create_default_context(cafile=str(cert))
-        with patch.object(public.ssl,"create_default_context",return_value=ctx):
-            await asyncio.to_thread(public.probe)
+        await asyncio.to_thread(public.probe)
         host = f"https://127.0.0.1:{port}"
         base = host+"/"+cfg["path"]+"/"
         async with aiohttp.ClientSession(connector=aiohttp.TCPConnector(ssl=ctx)) as client:

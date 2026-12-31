@@ -233,7 +233,7 @@ def draw():
         print("  "+ink("▀"*(33 if width<70 else 66),"38;5;88")+"  "+ink("RV",white))
     else:
         print(ink("  R A V A N",red))
-    print(ink("  RAVAN   ",white)+ink("v0.4   ",red)+ink(tr("REVERSE TUNNEL  /  CONTROL","کنترل تونل معکوس"),grey))
+    print(ink("  RAVAN   ",white)+ink("v0.5   ",red)+ink(tr("REVERSE TUNNEL  /  CONTROL","کنترل تونل معکوس"),grey))
     items = [
         ("PAIR",[(1,"Setup Iran","public ports and pairing link"),
                  (2,"Setup Kharej","connect to an Iran entry")]),

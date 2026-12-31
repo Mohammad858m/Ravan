@@ -4,7 +4,7 @@
 
 Ravan forwards user-selected ports to an existing service on a second host. The host running 3x-ui opens all inter-server connections. Keep authentication, subscriptions, client links and inbound settings in your panel.
 
-> **0.4 preview** · Smart and Pulse tested with V2Ray on Windows loopback. Linux service deployment still needs verification. No public-route comparison or independent security audit yet. Try an unused port before moving users.
+> **0.5 preview** · Smart and Pulse tested with V2Ray on Windows loopback. Linux service deployment still needs verification. No public-route comparison or independent security audit yet. Try an unused port before moving users.
 
 ```mermaid
 flowchart LR
@@ -17,7 +17,7 @@ Arrows show **who opens each connection**. Payload moves both ways. The user con
 
 ## [Public HTTPS console](docs/public.md)
 
-Choose **13** or run `sudo ravan public` on the server you want to manage. Enter its public IPv4 and an unused TCP port (default 9443). Ravan prints a link like `https://IP:PORT/RANDOM_PATH/` and a separate admin key after setup. No SSH forwarding is needed. Access persists after logout and reboot. Setup is opt-in. Allow TCP 80 for certificate validation and renewal. Restrict the panel port to trusted addresses whenever possible.
+Choose **13** or run `sudo ravan public` on the server you want to manage. Enter its public IPv4 and an unused TCP port (default 9443). Ravan prints a link like `https://IP:PORT/RANDOM_PATH/` and a separate admin key after setup. No SSH forwarding is needed. Access persists after logout and reboot. Setup is opt-in. New installations generate a self-signed IP certificate locally. Only the selected port is needed. Compare the browser certificate's SHA-256 fingerprint with the value in your SSH terminal before logging in. Restrict the panel port to trusted addresses whenever possible.
 
 ## [Private web console](docs/console.md)
 
