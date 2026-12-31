@@ -1,4 +1,4 @@
-# Ravan Pulse · روش انتقال روان
+# Ravan Pulse · روش انتقال راوان
 
 [فارسی](../README_FA.md) · [English](../README.md) · [Tests](testing.md)
 
@@ -50,7 +50,7 @@ Each reverse trunk uses TLS 1.3 and the paired certificate pin. The authenticate
 | Flow-control window | 512 KiB per stream and direction |
 | Unconfirmed early bytes | 8 KiB per stream and direction |
 | Optional UDP copy | Up to 512 bytes, 128 KiB/s budget per sending node, 32 KiB burst |
-| Heartbeat | Every 5 seconds on each trunk |
+| Heartbeat | Every 2 seconds on each trunk |
 
 A UDP copy cannot open a backend socket. Unknown streams, duplicates, gaps and oversized copies are discarded. An early write must match the later reliable data. A mismatch closes the stream. TLS acknowledgment credit advances only after reliable receipt and local drain. A blocked receiver can still cause delays on a shared trunk. Trunk failure closes its streams, and the dialer reconnects for new ones. Complete UDP loss leaves the reliable path functional.
 

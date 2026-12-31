@@ -9,3 +9,11 @@ private/
 config.json
 *.secret
 *.bak
+fonts/
+*.otf
+*.woff2
+*.woff
+*.ttf
+!geist.woff2
+!geist-mono.woff2
+browser_local.py

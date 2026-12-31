@@ -3,6 +3,7 @@ import asyncio as aio
 import secrets
 import struct
 import time
+from monitor import tcp_rtt
 
 # TCP framing is distinct from the original Ravan transport.
 # Command, stream id, byte offset (or forwarded port), payload length.
@@ -69,6 +70,7 @@ class Stream:
             self.close(True)
             return
         self.reliable += len(data)
+        self.trunk.owner.game.meter.remote_read(len(data))
         if self.unconfirmed:
             if len(data) > len(self.unconfirmed) or self.unconfirmed[:len(data)] != data:
                 self.close(True)
@@ -135,6 +137,7 @@ class Stream:
                     if not self.in_eof:
                         await aio.wait_for(self.finished.wait(), 60)
                     return
+                self.trunk.owner.game.meter.local_read(len(data))
                 if len(data) <= SMALL:
                     self.trunk.owner.shadow(self.sid, self.sent, data)
                 self.trunk.send(b"D", self.sid, self.sent, data)
@@ -149,6 +152,9 @@ class Stream:
 class Trunk:
     def __init__(self, owner, reader, writer):
         self.owner, self.reader, self.writer = owner, reader, writer
+        self.rtt = tcp_rtt(writer)
+        self.probe = 0
+        self.last_probe = 0.0
         self.streams = {}
         self.closed = False
 
@@ -158,12 +164,22 @@ class Trunk:
 
     async def heartbeat(self):
         while True:
-            await aio.sleep(5)
-            self.send(b"H")
+            await aio.sleep(2)
+            if self.probe:
+                self.rtt = min(10000, max(2000,self.rtt or 0))
+            self.probe = secrets.randbits(63)+1
+            self.last_probe = time.monotonic()
+            self.send(b"H",self.probe)
             await self.writer.drain()
 
     def dispatch(self, kind, sid, pos, data):
         if kind == b"H":
+            if sid and pos==0:
+                self.send(b"H",sid,1)
+            elif sid and pos==1 and sid==self.probe:
+                sample = (time.monotonic()-self.last_probe)*1000
+                self.rtt = sample if self.rtt is None else .65*sample+.35*self.rtt
+                self.probe = 0
             return
         if kind == b"O":
             if self.owner.iran or sid in self.owner.streams or pos not in self.owner.ports:
@@ -217,6 +233,17 @@ class Pulse:
         self.updated = time.monotonic()
         game.pulse = self
 
+    def times(self):
+        return sorted(round(t.rtt,2) for t in self.trunks if t.rtt is not None)
+
+    def cost(self, t):
+        # Estimated milliseconds. Keep a load penalty to avoid piling up on one socket.
+        backlog = t.writer.transport.get_write_buffer_size()
+        rtt = t.rtt if t.rtt is not None else 50
+        if t.probe:
+            rtt = max(rtt,(time.monotonic()-t.last_probe)*1000)
+        return rtt + min(500,backlog/1024) + 2*len(t.streams)
+
     async def attach(self, r, w):
         await Trunk(self, r, w).run()
 
@@ -227,8 +254,7 @@ class Pulse:
             self.game.stats["pulse_rejected"] += 1
             writer.close()
             return
-        trunk = min(candidates, key=lambda t: (t.writer.transport.get_write_buffer_size(),
-                                                len(t.streams)))
+        trunk = min(candidates, key=self.cost)
         sid = secrets.randbits(64)
         while sid in self.streams:
             sid = secrets.randbits(64)
@@ -238,7 +264,7 @@ class Pulse:
         await stream.pump(local=(reader, writer))
 
     def shadow(self, sid, offset, data):
-        if not self.game.native or not self.game.writer:
+        if not self.game.native or not self.game.writer or self.game.policy=="speed":
             return
         # Budget includes record, AEAD, IP and UDP overhead. Excess stays TLS-only.
         now = time.monotonic()

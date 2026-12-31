@@ -14,6 +14,7 @@ import time
 
 from game import Game
 from pulse import Pulse
+from monitor import Meter, publish, tcp_rtt
 
 ERRORS = (OSError, TimeoutError, aio.IncompleteReadError, aio.TimeoutError)
 LOCAL = "127.0.0.1"
@@ -28,7 +29,7 @@ def tune(w):
             s.setsockopt(socket.IPPROTO_TCP,getattr(socket,key),value)
 
 
-async def pipe(local, link):
+async def pipe(local, link, meter):
     """Two-byte lengths allow independent half-closes across a TLS socket."""
     lr,lw = local
     r,w = link
@@ -37,6 +38,7 @@ async def pipe(local, link):
     async def up():
         while True:
             data = await lr.read(65535)
+            meter.local_read(len(data))
             w.write(struct.pack("!H",len(data))+data)
             await w.drain()
             if not data:
@@ -49,6 +51,7 @@ async def pipe(local, link):
                 lw.write_eof()
                 return
             lw.write(await r.readexactly(n))
+            meter.remote_read(n)
             await lw.drain()
 
     tasks = [aio.create_task(up()),aio.create_task(down())]
@@ -69,7 +72,10 @@ class Tunnel:
         self.iran = c["role"]=="iran"
         self.ports = {int(k):v for k,v in c["ports"].items()}
         self.udp = Game(c) if c["mode"]!="tcp" else None
-        self.pulse = Pulse(self.iran, self.ports, self.udp) if c["mode"]=="pulse" else None
+        self.meter = Meter(self.iran)
+        if self.udp:
+            self.udp.meter = self.meter
+        self.pulse = Pulse(self.iran, self.ports, self.udp) if c["mode"] in ("pulse","smart") else None
         self.token = bytes.fromhex(c["token"])
         self.ready = aio.Queue(maxsize=c["pool"]*2)
         self.active = self.failed = self.waiting = 0
@@ -112,6 +118,14 @@ class Tunnel:
                 w.close()
 
     async def forward(self,port,r,w):
+        addr = w.get_extra_info("peername")[0]
+        self.meter.join(w)
+        try:
+            await self.serve_client(port,r,w)
+        finally:
+            self.meter.leave(w,addr)
+
+    async def serve_client(self,port,r,w):
         if self.pulse:
             return await self.pulse.forward(port,r,w)
         other = None
@@ -133,7 +147,7 @@ class Tunnel:
             tw.write(struct.pack("!H",port))
             self.active += 1
             try:
-                await pipe((r,w),(tr,tw))
+                await pipe((r,w),(tr,tw),self.meter)
             finally:
                 self.active -= 1
         except ERRORS:
@@ -148,7 +162,7 @@ class Tunnel:
         self.active += 1
         try:
             lr,lw = await aio.wait_for(aio.open_connection(LOCAL,self.ports[port]),4)
-            await pipe((lr,lw),(r,w))
+            await pipe((lr,lw),(r,w),self.meter)
         except ERRORS:
             self.failed += 1
         finally:
@@ -206,6 +220,7 @@ class Tunnel:
                 self.spawn(self.dial(True))
 
     def status(self):
+        rtts = []
         if self.iran:
             for _ in range(self.ready.qsize()):
                 r,w = self.ready.get_nowait()
@@ -213,10 +228,14 @@ class Tunnel:
                     w.close()
                 else:
                     self.ready.put_nowait((r,w))
+                    ms = tcp_rtt(w)
+                    if ms is not None:
+                        rtts.append(ms)
         if self.pulse:
-            return dict(role=self.c["role"],mode="pulse",trunks=len(self.pulse.trunks),
+            return dict(role=self.c["role"],mode=self.c["mode"],trunks=len(self.pulse.trunks),
+                        trunk_ms=self.pulse.times(),
                         active_tcp=len(self.pulse.streams),errors=self.failed,**self.udp.status())
-        return dict(role=self.c["role"],active_tcp=self.active,errors=self.failed,
+        return dict(role=self.c["role"],trunk_ms=rtts,active_tcp=self.active,errors=self.failed,
                     warm=self.ready.qsize() if self.iran else None,
                     **(self.udp.status() if self.udp else {}))
 
@@ -224,9 +243,15 @@ class Tunnel:
 async def run(path):
     t = Tunnel(json.loads(path.read_text()),path.parent)
     await t.start()
+    tick = 0
     while True:
-        print(json.dumps(t.status()),flush=True)
-        await aio.sleep(5)
+        snapshot = dict(t.status(), **t.meter.report(t.udp))
+        payload = json.dumps(snapshot)
+        publish(payload)
+        if tick % 5 == 0:
+            print(payload,flush=True)
+        tick += 1
+        await aio.sleep(1)
 
 
 if __name__=="__main__":

@@ -1,6 +1,6 @@
 # Architecture and operations
 
-Ravan is a single-pair IPv4 reverse forwarder. It has no destination specified by the public client. Every request must match a configured port on Kharej and the backend is always IPv4 loopback.
+Ravan is an IPv4 reverse forwarder. Each service runs one pair. The [console](console.md) manages multiple instances. It has no destination specified by the public client. Every request must match a configured port on Kharej and the backend is always IPv4 loopback.
 
 ## Data paths
 
@@ -38,12 +38,15 @@ For profiles 1–4 the process limits are 2,048 UDP flows, 2,048 active TCP stre
 
 Review changes on both hosts before updating. Save a root-only copy of `/etc/ravan`. From your original checkout run `git pull --ff-only` and `sudo bash install.sh`. Leave the menu and restart both services during a maintenance window with `sudo systemctl restart ravan`. A restart interrupts active connections. Using a known earlier Git revision with the matching configuration reverses an upgrade.
 
-To unpair, choose 9 and type `REMOVE` on each machine. This stops and disables that node and deletes its configuration and keys. To uninstall after unpairing, remove only the Ravan-owned files listed below. Keep any account or paths you have independently reused.
+First remove each named pair in the web console on both servers, stop the panel, then retire the primary pair. To unpair, choose 9 and type `REMOVE` on each machine. This stops and disables that node and deletes its configuration and keys. To uninstall after unpairing, remove only the Ravan-owned files listed below. Keep any account or paths you have independently reused.
 
 ```bash
-sudo rm -f /etc/systemd/system/ravan.service /usr/local/bin/ravan
+sudo rm -f /etc/systemd/system/ravan@.service /etc/systemd/system/ravan.service /usr/local/bin/ravan
 sudo rm -f /opt/ravan/menu.py /opt/ravan/pulse.py /opt/ravan/game.py /opt/ravan/ravan.py
-sudo rmdir /opt/ravan /etc/ravan
+sudo rm -f /opt/ravan/monitor.py /opt/ravan/panel.py /opt/ravan/panel.html /opt/ravan/panel.css /opt/ravan/panel.js
+sudo rm -f /opt/ravan/geist.woff2 /opt/ravan/geist-mono.woff2 /opt/ravan/geist-LICENSE.txt /opt/ravan/geist-mono-LICENSE.txt
+sudo rm -f /etc/ravan/language
+sudo rmdir /opt/ravan /etc/ravan /etc/ravan-pairs
 sudo systemctl daemon-reload
 sudo userdel ravan-tunnel
 ```

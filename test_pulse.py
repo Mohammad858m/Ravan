@@ -62,7 +62,7 @@ async def vless(core, folder):
 
 
 async def verify(folder,core=None):
-    cfg = generate(folder,HOME,25443,mappings("18083=18080,18081"),"pulse",2)
+    cfg = generate(folder,HOME,25443,mappings("18083=18080,18081"),os.getenv("TEST_PROFILE","pulse"),2)
     iran,kh = Tunnel(cfg,folder),Tunnel(decode(link(cfg)),folder)
     server = await aio.start_server(echo,AWAY,18080)
     from game import endpoint
@@ -160,6 +160,10 @@ async def verify(folder,core=None):
         await wait_for(lambda: not iran.pulse.streams and not kh.pulse.streams)
     server.close()
     udp.close()
+    metrics = iran.meter.report(iran.udp)
+    assert metrics["up"] >= 8*1024*1024 and metrics["down"] >= 8*1024*1024
+    assert len(iran.pulse.times())==2
+    print("Traffic totals and per-trunk RTT OK")
     print("PASS",kh.status())
 
 

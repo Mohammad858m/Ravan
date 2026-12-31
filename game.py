@@ -68,7 +68,9 @@ class Game:
         self.iran = c["role"] == "iran"
         self.ports = {int(k):v for k,v in c["ports"].items()}
         self.mode = c["mode"]
-        self.pulse = None
+        self.pulse = self.meter = None
+        self.policy = 'auto' if self.mode=='smart' else self.mode
+        self.policy_since = 0
         self.addr = (c["host"], c["tunnel"])
         self.writer = self.peer = self.udp = None
         self.flows, self.clients, self.listeners = {}, {}, {}
@@ -103,11 +105,13 @@ class Game:
     def emit(self, f, payload):
         if self.writer is None or len(payload)>65000:
             return
+        if self.meter:
+            self.meter.local_read(len(payload))
         f.seq += 1
         f.last = time.monotonic()
         packet = HEADER.pack(b"D",f.port,f.ident,f.seq)+payload
         can_udp = (not self.iran or self.peer) and len(payload) <= NATIVE_LIMIT
-        race = self.mode=="game" or (self.mode in ("auto","pulse") and self.unstable)
+        race = self.policy=="game" or (self.policy in ("auto","pulse") and self.unstable)
         if can_udp and (self.native or (race and len(payload)<=384)):
             self.send(0,packet)
             if self.native and not (race and len(payload)<=384):
@@ -153,6 +157,8 @@ class Game:
             self.flows[ident] = f
             f.window.accept(seq)
             f.addr.sendto(data)
+            if self.meter:
+                self.meter.remote_read(len(data))
             self.stats["delivered"] += 1
             for frame in self.creating[ident]:
                 self.receive(0,frame)
@@ -196,6 +202,8 @@ class Game:
                 self.listeners[port].sendto(data,f.addr)
             else:
                 f.addr.sendto(data)
+            if self.meter:
+                self.meter.remote_read(len(data))
             self.stats["delivered"] += 1
 
     async def ticker(self,writer):
@@ -218,6 +226,20 @@ class Game:
             elif len(h)>=2 and h[-2:]==[None,None]:
                 self.native = False
             self.unstable = None in h or (len(h)>2 and max(h)-min(h)>25)
+            if self.mode=="smart" and len(self.hist[0])>=8 and now-self.policy_since>=6:
+                udp = summary(list(self.hist[0])[-20:])
+                tls = summary(list(self.hist[1])[-20:]) if self.hist[1] else {}
+                if not self.native:
+                    policy = "auto"
+                elif udp["loss_pct"]>=5 or udp.get("jitter_ms",0)>12:
+                    policy = "game"
+                elif tls.get("p50_ms",1e9)+12 < udp.get("p50_ms",1e9):
+                    policy = "speed"
+                else:
+                    policy = "pulse"
+                if policy != self.policy:
+                    self.policy = policy
+                    self.policy_since = now
             for ident,f in list(self.flows.items()):
                 if now-f.last > 120:
                     if self.iran:
@@ -257,6 +279,6 @@ class Game:
                 self.native = False
 
     def status(self):
-        return dict(udp_flows=len(self.flows),game_path=("offline" if not self.writer else
+        return dict(policy=self.policy,udp_flows=len(self.flows),game_path=("offline" if not self.writer else
                     "udp" if self.native else "tls"),udp=summary(self.hist[0]),
                     tls=summary(self.hist[1]),counters=dict(self.stats))

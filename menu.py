@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Interactive, single-pair Ravan administration."""
+"""Interactive, local Ravan administration."""
 import base64
 import getpass
 import hashlib
@@ -19,7 +19,14 @@ ROOT = Path("/etc/ravan")
 CONFIG = ROOT/"config.json"
 UNIT = "ravan.service"
 PREFIX = "ravan://"
-MODES = ("tcp","auto","game","speed","pulse")
+MODES = ("tcp","auto","game","speed","pulse","smart")
+
+
+FA = False
+
+
+def tr(en,fa):
+    return fa if FA else en
 
 
 def port(n):
@@ -88,7 +95,7 @@ def describe(c):
     print(f"\nReverse | {c['role']} | Iran {c['host']}:{c['tunnel']} | {c['mode']} | pool {c['pool']}")
     for p,d in c["ports"].items():
         print(f"  Iran :{p}   -->   Kharej 127.0.0.1:{d}  (3x-ui inbound)")
-    print("Tunnel and public ports use TCP" + (" + UDP" if c["mode"]!="tcp" else ""))
+    print(tr("Tunnel and public ports use TCP","پورت‌های تونل و کاربر روی TCP") + (" + UDP" if c["mode"]!="tcp" else ""))
 
 
 def preflight(c):
@@ -109,17 +116,18 @@ def preflight(c):
 
 
 def profile():
-    print("1 TCP only   2 Auto TCP+UDP   3 Game TCP+UDP   4 Speed TCP+UDP")
-    print("5 Pulse (experimental) - shared reverse TLS trunks + early UDP copies for TCP")
-    mode = MODES[int_choice(input("Profile [5]: ") or "5")-1]
-    pool = (int(input("Persistent TLS trunks 1..64 [4]: ") or 4) if mode=="pulse"
-            else int(input("Warm TCP connections 1..64 [8]: ") or 8))
+    print(tr("1 TCP only   2 Auto TCP+UDP   3 Game TCP+UDP   4 Speed TCP+UDP","۱ فقط TCP    ۲ خودکار    ۳ بازی    ۴ سرعت"))
+    print(tr("5 Pulse (experimental) - shared reverse TLS trunks + early UDP copies for TCP","۵ پالس · اتصال اشتراکی با تحویل زودتر داده‌های کوچک"))
+    print(tr("6 Smart - adaptive Pulse with automatic UDP policy","۶ هوشمند · انتخاب خودکار سیاست UDP"))
+    mode = MODES[int_choice(input(tr("Profile [6]: ","پروفایل [6] > ")) or "6")-1]
+    pool = (int(input(tr("Persistent TLS trunks 1..64 [4]: ","تعداد اتصال پایدار از ۱ تا ۶۴ [4] > ")) or 4) if mode in ("pulse","smart")
+            else int(input(tr("Warm TCP connections 1..64 [8]: ","تعداد اتصال آماده از ۱ تا ۶۴ [8] > ")) or 8))
     return mode, pool
 
 
 def int_choice(s):
-    if s not in ("1","2","3","4","5"):
-        raise ValueError("Choose 1..5")
+    if s not in ("1","2","3","4","5","6"):
+        raise ValueError("Choose 1..6")
     return int(s)
 
 
@@ -127,10 +135,10 @@ def change_profile(c):
     mode, pool = profile()
     updated = validate(dict(c,mode=mode,pool=pool))
     describe(updated)
-    print("Use matching settings on BOTH nodes. Restart disconnects active clients.")
+    print(tr("Use matching settings on BOTH nodes. Restart disconnects active clients.","تنظیمات هر دو سرور باید هماهنگ باشد. راه‌اندازی مجدد کاربران را قطع می‌کند."))
     if mode != "tcp" and c["mode"] == "tcp":
-        print("This also exposes the mapped UDP ports. Check every destination first.")
-    if input("Apply on this host and restart? [y/N] ").lower() != "y":
+        print(tr("This also exposes the mapped UDP ports. Check every destination first.","پورت‌های UDP هم باز می‌شوند. ابتدا همهٔ مقصدها را بررسی کنید."))
+    if input(tr("Apply on this host and restart? [y/N] ","تنظیم و راه‌اندازی مجدد روی این سرور؟ [y/N] ")).lower() != "y":
         return
     previous = CONFIG.read_bytes()
     def write(data):
@@ -146,26 +154,28 @@ def change_profile(c):
         write(previous)
         subprocess.run(["systemctl","restart",UNIT],check=False)
         raise
-    print("Local service restarted. Verify both nodes under Status.")
+    print(tr("Local service restarted. Verify both nodes under Status.","سرویس اجرا شد. وضعیت هر دو سرور را بررسی کنید."))
 
 
 def setup(iran):
     if CONFIG.exists():
-        print("One pair is supported. Remove the existing configuration before pairing again.")
+        print(tr("Primary pair exists. Use Web panel to add another tunnel.","تونل اصلی وجود دارد. از پنل وب تونل جدید بسازید."))
         return
     with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
         folder = Path(tmp)
         if iran:
-            host = input("Iran IPv4 / domain: ").strip()
-            tunnel = port(input("Reverse tunnel port [24443]: ") or 24443)
-            ports = mappings(input("Forwarded ports [443] (e.g. 443,8443=2096,9000-9002): ") or "443")
+            host = input(tr("Iran IPv4 / domain: ","آدرس IPv4 یا دامنهٔ سرور داخل > ")).strip()
+            tunnel = port(input(tr("Reverse tunnel port [24443]: ","پورت تونل معکوس [24443] > ")) or 24443)
+            ports = mappings(input(tr("Forwarded ports [443] (e.g. 443,8443=2096,9000-9002): ","پورت‌های فوروارد [443] مانند 443,8443=2096 > ")) or "443")
             mode, pool = profile()
             c = generate(folder,host,tunnel,ports,mode,pool)
         else:
-            c = decode(getpass.getpass("Paste private ravan:// link from Iran (hidden): ").strip())
+            c = decode(getpass.getpass(tr("Paste private ravan:// link from Iran (hidden): ","لینک خصوصی سرور داخل را وارد کنید (مخفی) > ")).strip())
+        if 9380 in c["ports"].values() or c["tunnel"]==9380 or "9380" in c["ports"]:
+            raise ValueError("Port 9380 is reserved for the local console")
         describe(c)
         preflight(c)
-        if input("Create this reverse tunnel? [y/N] ").lower()!="y":
+        if input(tr("Create this reverse tunnel? [y/N] ","تونل ساخته شود؟ [y/N] ")).lower()!="y":
             return
         if iran:
             for name in ("key.pem","cert.pem"):
@@ -180,31 +190,120 @@ def setup(iran):
         time.sleep(1)
         subprocess.run(["systemctl","is-active",UNIT],check=True)
         if iran:
-            print("Private pairing link for Kharej only. Never publish it.\n"+link(c))
+            print(tr("Private pairing link for Kharej only. Never publish it.\n","لینک خصوصی خارج را منتشر نکنید.\n")+link(c))
         else:
-            print("Service started. Verify the reverse connection in Status on Iran.")
+            print(tr("Service started. Verify the reverse connection in Status on Iran.","سرویس شروع شد. وضعیت را روی سرور داخل ببینید."))
+
+
+def draw():
+    import shutil
+    width = shutil.get_terminal_size((86,28)).columns
+    color = sys.stdout.isatty() and "NO_COLOR" not in os.environ
+    def ink(s,ansi):
+        return f"\033[{ansi}m{s}\033[0m" if color else s
+    red = "1;38;5;203"
+    grey = "38;5;109"
+    white = "1;38;5;255"
+    if width >= 53 and sys.stdout.encoding.lower().startswith("utf"):
+        glyph = {
+            "R":["11110","10001","11110","10100","10010","10001"],
+            "A":["01110","10001","10001","11111","10001","10001"],
+            "V":["10001","10001","10001","10001","01010","00100"],
+            "N":["10001","11001","11001","10101","10011","10001"]}
+        for y in range(6):
+            row = "  ".join(glyph[c][y] for c in "RAVAN")
+            print("  "+ink(row.replace("0"," ").replace("1","█") if width<70 else row.replace("0","  ").replace("1","██"),red))
+        print("  "+ink("▀"*(33 if width<70 else 66),"38;5;88")+"  "+ink("RV",white))
+    else:
+        print(ink("  R A V A N",red))
+    print(ink("  RAVAN   ",white)+ink("v0.3   ",red)+ink(tr("REVERSE TUNNEL  /  CONTROL","کنترل تونل معکوس"),grey))
+    items = [
+        ("PAIR",[(1,"Setup Iran","public ports and pairing link"),
+                 (2,"Setup Kharej","connect to an Iran entry")]),
+        ("MONITOR",[(3,"Status","local service and connections"),
+                    (4,"Live logs","follow the service journal"),
+                    (5,"Setup link","private link for the dialer"),
+                    (11,"Web panel","dashboard, port editor and named tunnels"),
+                    (12,"Latency test","client TCP and tunnel RTT")]),
+        ("MANAGE",[(6,"Restart","reconnect the primary tunnel"),(7,"Stop","stop forwarding"),
+                  (8,"Start","bring the tunnel online"),(9,"Remove pair","delete primary credentials"),
+                  (10,"Change profile","Smart, Pulse, Game, Speed, Auto, TCP"),
+                  (0,"Exit","keep services running")])]
+    if FA:
+        items = [
+            ("راه‌اندازی",[(1,"تنظیم داخل","ساخت لینک و انتخاب پورت"),(2,"تنظیم خارج","دریافت لینک خصوصی")]),
+            ("پایش",[(3,"وضعیت","اتصال‌های تونل اصلی"),(4,"لاگ زنده","گزارش سرویس"),
+                    (5,"لینک اتصال","مخصوص سرور خارج"),(11,"پنل وب","مدیریت تونل‌ها و پورت‌ها"),
+                    (12,"تست تأخیر","پایش کاربر و مسیر سرورها")]),
+            ("مدیریت",[(6,"راه‌اندازی مجدد","اتصال مجدد"),(7,"توقف","توقف تونل اصلی"),
+                      (8,"شروع","فعال‌سازی تونل اصلی"),(9,"حذف تنظیمات","حذف کلیدهای تونل اصلی"),
+                      (10,"تغییر پروفایل","انتخاب روش انتقال"),(0,"خروج","سرویس‌ها فعال می‌مانند")])]
+    for title,rows in items:
+        print(ink("  "+title+" "+"-"*max(4,min(width-4,67)-len(title)-1),grey))
+        for k,label,hint in rows:
+            print(ink(f"  {k:02d}  ",red)+ink(f"{label:<18}",white)+
+                  (ink(hint[:width-26],grey) if width>=43 else ""))
+    print(ink("  L   ",red)+ink(tr("فارسی","English"),white))
+
+
+def latency():
+    from panel import names, read_status
+    nodes = names()
+    if not nodes:
+        print(tr("No local tunnel configured.","تونلی روی این سرور تنظیم نشده است."))
+        return
+    name = nodes[0] if len(nodes)==1 else input("Tunnel ("+", ".join(nodes)+"): ").strip()
+    if name not in nodes:
+        raise ValueError("Unknown tunnel")
+    print(tr("Run v2rayNG Real Delay now. Values below are segment estimates in ms.","تست تأخیر واقعی را در گوشی بزنید. تأخیر هر بخش به میلی‌ثانیه است."))
+    for _ in range(10):
+        sample = read_status(name)
+        if not sample:
+            print(tr("No fresh telemetry. Update and restart this tunnel.","اطلاعات تازه در دسترس نیست. تونل را به‌روز و مجدد اجرا کنید."))
+            return
+        print("Client TCP",sample.get("client_rtt") or "-", "| Trunks",sample.get("trunk_ms") or "-",
+              "| UDP",sample.get("udp",{}).get("p50_ms","-"),
+              "| TLS",sample.get("tls",{}).get("p50_ms","-"))
+        time.sleep(1)
 
 
 def menu():
+    global FA
     if os.geteuid()!=0:
         sys.exit("Run sudo ravan")
     os.umask(0o077)
     ROOT.mkdir(mode=0o700,exist_ok=True)
+    language = ROOT/"language"
+    FA = language.exists() and language.read_text().strip()=="fa"
+    if sys.argv[1:]==["panel"]:
+        from panel import serve
+        return serve()
+    if sys.argv[1:]==["latency"]:
+        return latency()
     while True:
-        print("\n   R A V A N    /    Reverse tunnel    0.2 preview")
-        print("1 Setup Iran       2 Setup Kharej       3 Status & path quality")
-        print("4 Live logs        5 Show setup link    6 Restart")
-        print("7 Stop             8 Start              9 Remove pair")
-        print("10 Change profile & restart             0 Exit")
+        draw()
         try:
-            key = input("Select: ").strip()
+            key = input(tr("  Select > ","  انتخاب > ")).strip()
+            if key.lower() in ("l","fa","en","فارسی"):
+                FA = (not FA) if key.lower()=="l" else key.lower()!="en"
+                language.write_text("fa" if FA else "en")
+                continue
+            if key in [f"{i:02d}" for i in range(10)]:
+                key = str(int(key))
+            if key=="11":
+                from panel import serve
+                serve()
+                continue
+            if key=="12":
+                latency()
+                continue
             if key=="0":
                 break
             if key in ("1","2"):
                 setup(key=="1")
                 continue
             if not CONFIG.exists():
-                print("Pair this server first.")
+                print(tr("Pair this server first.","ابتدا این سرور را تنظیم کنید."))
                 continue
             c = json.loads(CONFIG.read_text())
             if key=="3":
@@ -218,10 +317,10 @@ def menu():
             elif key=="4":
                 subprocess.run(["journalctl","-fu",UNIT,"-n","15","-o","cat"])
             elif key=="5" and c["role"]=="iran":
-                print("Private pairing link\n"+link(c))
+                print(tr("Private pairing link\n","لینک خصوصی اتصال\n")+link(c))
             elif key in ("6","7","8"):
                 subprocess.run(["systemctl",{"6":"restart","7":"stop","8":"start"}[key],UNIT],check=True)
-            elif key=="9" and input("Stop service and erase this pair? Type REMOVE: ")=="REMOVE":
+            elif key=="9" and input(tr("Stop service and erase this pair? Type REMOVE: ","برای توقف سرویس و حذف تنظیمات، REMOVE را تایپ کنید > "))=="REMOVE":
                 subprocess.run(["systemctl","disable","--now",UNIT],check=True)
                 for name in ("config.json","key.pem","cert.pem"):
                     (ROOT/name).unlink(missing_ok=True)
@@ -230,7 +329,7 @@ def menu():
         except KeyboardInterrupt:
             print()
         except (KeyError,ValueError,OSError,TypeError,AttributeError,subprocess.CalledProcessError) as e:
-            print("Setup error:",e)
+            print(tr("Setup error:","خطا در تنظیمات"),e)
 
 
 if __name__=="__main__":
