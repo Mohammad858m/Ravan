@@ -7,6 +7,7 @@ import socket
 import statistics
 import struct
 import time
+from latency import tune_queue
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.exceptions import InvalidTag
 
@@ -69,8 +70,10 @@ class Game:
         self.ports = {int(k):v for k,v in c["ports"].items()}
         self.mode = c["mode"]
         self.pulse = self.meter = None
-        self.policy = 'auto' if self.mode=='smart' else self.mode
+        self.policy = 'auto' if self.mode in ('smart','latency') else self.mode
         self.policy_since = 0
+        self.race_budget = 32768
+        self.race_time = time.monotonic()
         self.addr = (c["host"], c["tunnel"])
         self.writer = self.peer = self.udp = None
         self.flows, self.clients, self.listeners = {}, {}, {}
@@ -112,6 +115,18 @@ class Game:
         packet = HEADER.pack(b"D",f.port,f.ident,f.seq)+payload
         can_udp = (not self.iran or self.peer) and len(payload) <= NATIVE_LIMIT
         race = self.policy=="game" or (self.policy in ("auto","pulse") and self.unstable)
+        if self.mode=="latency" and can_udp and len(payload)<=384:
+            # Race short game datagrams on independent UDP/TLS transports.
+            # When the reliable lane is congested, don't add duplicate traffic.
+            now = time.monotonic()
+            self.race_budget = min(32768,self.race_budget+(now-self.race_time)*131072)
+            self.race_time = now
+            size = len(packet)+64
+            race = self.writer.transport.get_write_buffer_size()<8192 and size<=self.race_budget
+            if race:
+                self.race_budget -= size
+            else:
+                self.stats["race_skipped"] += 1
         if can_udp and (self.native or (race and len(payload)<=384)):
             self.send(0,packet)
             if self.native and not (race and len(payload)<=384):
@@ -226,7 +241,7 @@ class Game:
             elif len(h)>=2 and h[-2:]==[None,None]:
                 self.native = False
             self.unstable = None in h or (len(h)>2 and max(h)-min(h)>25)
-            if self.mode=="smart" and len(self.hist[0])>=8 and now-self.policy_since>=6:
+            if self.mode in ("smart","latency") and len(self.hist[0])>=8 and now-self.policy_since>=6:
                 udp = summary(list(self.hist[0])[-20:])
                 tls = summary(list(self.hist[1])[-20:]) if self.hist[1] else {}
                 if not self.native:
@@ -251,6 +266,8 @@ class Game:
 
     async def session(self,r,w):
         # Fresh, independent per-direction keys for each authenticated TLS session.
+        if self.mode=="latency":
+            tune_queue(w)
         if self.iran:
             keys = secrets.token_bytes(64)
             w.write(keys)

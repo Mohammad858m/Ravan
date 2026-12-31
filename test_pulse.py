@@ -122,6 +122,39 @@ async def verify(folder,core=None):
     assert await aio.wait_for(pair[0].readexactly(len(combined)),4)==combined
     print("Missing UDP prefix cannot reorder the TCP stream OK")
 
+    if cfg["mode"]=="latency":
+        # Stop UDP copies and pause only the primary receiving TLS socket.
+        # An alternate copy must arrive once. TLS later confirms the same offset.
+        primary = stream.trunk
+        remote = kh.pulse.streams[stream.sid].trunk
+        remote.writer.transport.pause_reading()
+        old = primary.rtt
+        original_send = iran.udp.send
+        iran.udp.send = lambda lane,data: None if data[:1]==b"S" else original_send(lane,data)
+        original_policy = iran.udp.policy
+        try:
+            await aio.sleep(.05)
+            iran.udp.policy = "speed"
+            primary.rtt = 900
+            before = kh.udp.stats["alt_early"]
+            await exchange(pair,b"delivery via another TLS connection")
+            assert kh.udp.stats["alt_early"]>before
+            extra = await aio.open_connection(*addr)
+            await exchange(extra,b"fresh connection")
+            fresh = next(s for s in iran.pulse.streams.values()
+                         if s.writer.get_extra_info("peername")==extra[1].get_extra_info("sockname"))
+            assert fresh.trunk is not primary
+            extra[1].close()
+        finally:
+            remote.writer.transport.resume_reading()
+            primary.rtt = old
+            iran.udp.send = original_send
+            iran.udp.policy = original_policy
+        await wait_for(lambda: not kh.pulse.streams[stream.sid].unconfirmed)
+        await exchange(pair,b"ordered after alternate TLS")
+        assert iran.status()["queue_ms"]["n"] and iran.meter.response.report()["n"]
+        print("Adaptive selection, alternate TLS delivery, response timing and deduplication OK")
+
     # Verify credit replenishment across multiple windows under concurrency.
     t = time.monotonic()
     await aio.gather(*(exchange(p,os.urandom(1024*1024)) for p in pairs[:8]))

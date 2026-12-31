@@ -4,6 +4,7 @@ import secrets
 import struct
 import time
 from monitor import tcp_rtt
+from latency import QUANTUM, Samples, Scheduler, tune_queue
 
 # TCP framing is distinct from the original Ravan transport.
 # Command, stream id, byte offset (or forwarded port), payload length.
@@ -32,6 +33,8 @@ class Stream:
         self.closed = False
         self.last_ack = 0
         self.early_data = bytearray()
+        self.request_at = None
+        self.responded = False
         trunk.streams[sid] = self
         trunk.owner.streams[sid] = self
 
@@ -50,6 +53,17 @@ class Stream:
             self.writer.close()
         self.finished.set()
 
+    def observe(self, from_local):
+        if self.responded:
+            return
+        if from_local == self.trunk.owner.iran:
+            if self.request_at is None:
+                self.request_at = time.monotonic()
+        else:
+            self.responded = True
+            if self.request_at is not None:
+                self.trunk.owner.game.meter.response.add(time.monotonic()-self.request_at)
+
     def offer(self, offset, data):
         # No waiting on a gap, no UDP retransmission, no out-of-order buffer.
         if (self.closed or self.in_eof or not self.writer or self.writer.is_closing()
@@ -57,6 +71,7 @@ class Stream:
                 or len(self.unconfirmed) + len(data) > LEAD
                 or self.writer.transport.get_write_buffer_size() > 65536):
             return False
+        self.observe(False)
         self.writer.write(data)
         self.unconfirmed.extend(data)
         self.delivered += len(data)
@@ -78,6 +93,7 @@ class Stream:
             del self.unconfirmed[:len(data)]
         else:
             if self.writer:
+                self.observe(False)
                 self.writer.write(data)
             else:
                 self.early_data.extend(data)
@@ -118,6 +134,7 @@ class Stream:
                 local = await aio.wait_for(aio.open_connection("127.0.0.1", target), 4)
             self.reader, self.writer = local
             if self.early_data:
+                self.observe(False)
                 self.writer.write(self.early_data)
                 self.early_data.clear()
                 self.schedule_ack()
@@ -129,7 +146,7 @@ class Stream:
                     self.credit.clear()
                     await self.credit.wait()
                     continue
-                data = await self.reader.read(min(available, CHUNK))
+                data = await self.reader.read(min(available, QUANTUM if self.trunk.scheduler else CHUNK))
                 if not data:
                     self.trunk.send(b"F", self.sid, self.sent)
                     self.out_eof = True
@@ -137,12 +154,17 @@ class Stream:
                     if not self.in_eof:
                         await aio.wait_for(self.finished.wait(), 60)
                     return
+                self.observe(True)
                 self.trunk.owner.game.meter.local_read(len(data))
                 if len(data) <= SMALL:
                     self.trunk.owner.shadow(self.sid, self.sent, data)
-                self.trunk.send(b"D", self.sid, self.sent, data)
+                offset = self.sent
                 self.sent += len(data)
-                await self.trunk.writer.drain()
+                if self.trunk.scheduler:
+                    await self.trunk.scheduler.put(self,offset,data)
+                else:
+                    self.trunk.send(b"D",self.sid,offset,data)
+                    await self.trunk.writer.drain()
         except ERRORS:
             self.close(True)
         finally:
@@ -153,6 +175,10 @@ class Trunk:
     def __init__(self, owner, reader, writer):
         self.owner, self.reader, self.writer = owner, reader, writer
         self.rtt = tcp_rtt(writer)
+        self.jitter = 0.0
+        self.scheduler = Scheduler(self) if owner.adaptive else None
+        if self.scheduler:
+            tune_queue(writer)
         self.probe = 0
         self.last_probe = 0.0
         self.streams = {}
@@ -164,7 +190,9 @@ class Trunk:
 
     async def heartbeat(self):
         while True:
-            await aio.sleep(2)
+            await aio.sleep(.5 if self.scheduler else 2)
+            if self.probe and time.monotonic()-self.last_probe<2:
+                continue
             if self.probe:
                 self.rtt = min(10000, max(2000,self.rtt or 0))
             self.probe = secrets.randbits(63)+1
@@ -178,8 +206,14 @@ class Trunk:
                 self.send(b"H",sid,1)
             elif sid and pos==1 and sid==self.probe:
                 sample = (time.monotonic()-self.last_probe)*1000
+                if self.rtt is not None:
+                    self.jitter = .75*self.jitter+.25*abs(sample-self.rtt)
                 self.rtt = sample if self.rtt is None else .65*sample+.35*self.rtt
                 self.probe = 0
+            return
+        if kind == b"S" and self.scheduler:
+            # A different authenticated TLS connection carried a short duplicate.
+            self.owner.receive(SHADOW.pack(b"S",sid,pos)+data, alternate=True)
             return
         if kind == b"O":
             if self.owner.iran or sid in self.owner.streams or pos not in self.owner.ports:
@@ -206,19 +240,24 @@ class Trunk:
     async def run(self):
         self.owner.trunks.add(self)
         ping = aio.create_task(self.heartbeat())
+        workers = [ping]
+        if self.scheduler:
+            workers.append(aio.create_task(self.scheduler.run()))
         try:
             while True:
                 header = await aio.wait_for(self.reader.readexactly(FRAME.size), 20)
                 kind, sid, pos, size = FRAME.unpack(header)
-                if size > CHUNK or (kind != b"D" and size):
+                copy = self.scheduler and kind==b"S" and 0<size<=SMALL
+                if size > CHUNK or (kind != b"D" and size and not copy):
                     raise OSError("bad frame length")
                 data = await aio.wait_for(self.reader.readexactly(size), 20) if size else b""
                 self.dispatch(kind, sid, pos, data)
         finally:
             self.closed = True
             self.owner.trunks.discard(self)
-            ping.cancel()
-            await aio.gather(ping, return_exceptions=True)
+            for worker in workers:
+                worker.cancel()
+            await aio.gather(*workers, return_exceptions=True)
             for stream in list(self.streams.values()):
                 stream.close()
             self.writer.close()
@@ -231,6 +270,8 @@ class Pulse:
         self.streams = {}
         self.budget = 32768
         self.updated = time.monotonic()
+        self.adaptive = game.mode=="latency"
+        self.waits = Samples()
         game.pulse = self
 
     def times(self):
@@ -242,6 +283,8 @@ class Pulse:
         rtt = t.rtt if t.rtt is not None else 50
         if t.probe:
             rtt = max(rtt,(time.monotonic()-t.last_probe)*1000)
+        if t.scheduler:
+            rtt += t.scheduler.pressure()+min(100,t.jitter)
         return rtt + min(500,backlog/1024) + 2*len(t.streams)
 
     async def attach(self, r, w):
@@ -255,6 +298,10 @@ class Pulse:
             writer.close()
             return
         trunk = min(candidates, key=self.cost)
+        if self.adaptive:
+            self.game.stats["assigned"] += 1
+            if any(t is not trunk and self.cost(t)>self.cost(trunk)+10 for t in candidates):
+                self.game.stats["avoided_slow"] += 1
         sid = secrets.randbits(64)
         while sid in self.streams:
             sid = secrets.randbits(64)
@@ -264,7 +311,19 @@ class Pulse:
         await stream.pump(local=(reader, writer))
 
     def shadow(self, sid, offset, data):
-        if not self.game.native or not self.game.writer or self.game.policy=="speed":
+        udp = self.game.native and self.game.writer and self.game.policy!="speed"
+        alternate = None
+        if self.adaptive and not udp:
+            # Keep the canonical stream on its original trunk. A gap or late copy is ignored.
+            primary = self.streams[sid].trunk
+            options = [t for t in self.trunks if t is not primary and not t.closed
+                       and not t.writer.is_closing() and t.scheduler.queued<QUANTUM
+                       and t.writer.transport.get_write_buffer_size()<8192]
+            if options:
+                other = min(options,key=self.cost)
+                if self.cost(other)+5 < self.cost(primary):
+                    alternate = other
+        if not udp and not alternate:
             return
         # Budget includes record, AEAD, IP and UDP overhead. Excess stays TLS-only.
         now = time.monotonic()
@@ -276,19 +335,23 @@ class Pulse:
             return
         self.budget -= cost
         try:
+            if alternate:
+                alternate.send(b"S",sid,offset,data)
+                self.game.stats["alt_copies"] += 1
+                return
             self.game.send(0, SHADOW.pack(b"S", sid, offset) + data)
             self.game.stats["pulse_copies"] += 1
         except OSError:
             self.game.stats["pulse_udp_error"] += 1
 
-    def receive(self, msg):
+    def receive(self, msg, alternate=False):
         if not SHADOW.size < len(msg) <= SHADOW.size+SMALL:
             return
         _, sid, offset = SHADOW.unpack_from(msg)
         stream = self.streams.get(sid)
         try:
             if stream and stream.offer(offset, msg[SHADOW.size:]):
-                self.game.stats["pulse_early"] += 1
+                self.game.stats["alt_early" if alternate else "pulse_early"] += 1
             else:
                 self.game.stats["pulse_ignored"] += 1
         except ERRORS:

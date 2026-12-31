@@ -43,7 +43,7 @@ For a public installation, see [panel shutdown and data locations](public.md) be
 ```bash
 sudo rm -f /etc/systemd/system/ravan@.service /etc/systemd/system/ravan.service /usr/local/bin/ravan
 sudo rm -f /opt/ravan/menu.py /opt/ravan/pulse.py /opt/ravan/game.py /opt/ravan/ravan.py
-sudo rm -f /opt/ravan/monitor.py /opt/ravan/panel.py /opt/ravan/panel.html /opt/ravan/panel.css /opt/ravan/panel.js
+sudo rm -f /opt/ravan/latency.py /opt/ravan/monitor.py /opt/ravan/panel.py /opt/ravan/panel.html /opt/ravan/panel.css /opt/ravan/panel.js
 sudo rm -f /opt/ravan/geist.woff2 /opt/ravan/geist-mono.woff2 /opt/ravan/geist-LICENSE.txt /opt/ravan/geist-mono-LICENSE.txt
 sudo rm -f /opt/ravan/public_panel.py /opt/ravan/gateway.py
 sudo rm -f /etc/systemd/system/ravan-public.service /etc/systemd/system/ravan-admin.service /etc/systemd/system/ravan-admin.socket

@@ -1,4 +1,4 @@
-# Ravan 0.5 · Private console
+# Ravan 0.6 · Private console
 
 For direct access without an SSH forward, see [public HTTPS setup](public.md).
 
@@ -52,3 +52,5 @@ Enter the results manually under **Phone test**. The median and difference from 
 Run `python3 -m unittest test_menu test_panel`, `TEST_PROFILE=smart python3 test_pulse.py /path/to/v2ray` and `python3 test_local.py /path/to/v2ray` in a test environment. Local tests covered role pairing, access controls, editor rollback with mocked systemd operations, TCP, UDP, RTT counters and byte totals. Browser checks used Chrome with a synthetic local server status. Production Linux service management, real mobile latency, sustained load and public-route behavior require separate validation.
 
 For an additional Xray client check, run `TEST_PROFILE=smart TEST_XRAY_CORE=/path/to/xray python3 test_pulse.py /path/to/v2ray`. The local VLESS TCP test uses a V2Fly inbound and verifies an echo through both client cores. This test uses the flat outbound settings supported by Xray 26.12.31. It does not exercise Android VPN routing, a phone, or a production 3x-ui server.
+
+See [Latency analyzer](latency.md) for response times, priority counters and queue metrics.

@@ -7,7 +7,7 @@ const tr=(persian,english)=>fa?persian:english;
 const e=a=>String(a??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=(x,d=1)=>Number.isFinite(x)?x.toFixed(d):'—';
 const ms=x=>fmt(x)+' ms', unit=(n,u)=>`<bdi dir="ltr">${e(n)} <small>${u}</small></bdi>`;
-const modes=['smart','pulse','game','speed','auto','tcp'];
+const modes=['latency','smart','pulse','game','speed','auto','tcp'];
 const textPorts=n=>Object.entries(n.ports).map(([p,v])=>+p===v?p:p+'='+v).join(', ');
 const median=a=>{const v=[...a].sort((a,b)=>a-b),i=v.length>>1;return v.length%2?v[i]:(v[i]+v[i-1])/2};
 const glyphs={R:['11110','10001','11110','10100','10010','10001'],A:['01110','10001','10001','11111','10001','10001'],V:['10001','10001','10001','10001','01010','00100'],N:['10001','11001','11001','10101','10011','10001']};
@@ -119,12 +119,12 @@ function dashboard(){
  $('measure').onsubmit=ev=>{ev.preventDefault();let a=$('results').value.replace(/[۰-۹]/g,d=>d.charCodeAt(0)-1776).trim().split(/[\s,،]+/).map(Number);
  if(a.length<5||!a.every(v=>v>0&&v<60000))return flash(tr('حداقل پنج عدد مثبت وارد کنید','Enter at least five positive numbers'));
  const n=nodes.find(x=>x.name===selected);if(!n)return;
- const history=mobile.get(selected)||[];history.unshift({mode:n.mode,med:median(a),n:a.length});mobile.set(selected,history.slice(0,6));$('results').value='';historyView()};
+ const history=mobile.get(selected)||[];history.unshift({mode:n.mode,med:median(a),n:a.length,p95:[...a].sort((x,y)=>x-y)[Math.ceil(a.length*.95)-1]});mobile.set(selected,history.slice(0,6));$('results').value='';historyView()};
  render()
 }
 function historyView(){
  const h=mobile.get(selected)||[];
- $('history').innerHTML=h.length?`<dl>${h.map((x,i)=>`<div><dt>${e(x.mode)} · n=${x.n}</dt><dd class="number ${x.med<=50?'mint':'red'}">${ms(x.med)} ${i===0&&h[1]?' ('+(x.med>h[1].med?'+':'')+ms(x.med-h[1].med)+')':''}</dd></div>`).join('')}</dl><small>${tr('میانهٔ هر نوبت و تغییر نسبت به نوبت قبلی','Median per run and change from the previous run')}</small>`:''
+ $('history').innerHTML=h.length?`<dl>${h.map((x,i)=>`<div><dt>${e(x.mode)} · n=${x.n}</dt><dd class="number ${h[i+1]&&x.med<h[i+1].med?'mint':''}">${ms(x.med)} ${i===0&&h[1]?' ('+(x.med>h[1].med?'+':'')+ms(x.med-h[1].med)+')':''} · p95 ${ms(x.p95)}</dd></div>`).join('')}</dl><small>${tr('میانهٔ هر نوبت و تغییر نسبت به نوبت قبلی','Median per run and change from the previous run')}</small>`:''
 }
 function graph(arr){
  if(arr.length<2)return `<p class="hint">${tr('در انتظار دو نمونهٔ تازه…','Waiting for two live samples…')}</p>`;
@@ -136,6 +136,20 @@ function graph(arr){
  <path d="${path('down_mbps')}" fill="none" stroke="#49e0b4" stroke-width="2.2"/>
  <path d="${path('up_mbps')}" fill="none" stroke="#76baff" stroke-width="2.2"/></svg>
  <div class="legend"><span>${Math.round(arr.at(-1).ts-arr[0].ts)}s</span><span>0 – ${fmt(peak,2)} Mbps</span><span>${tr('اکنون','Now')}</span></div>`
+}
+function analyzer(n){
+ const s=n.stats,r=s.response_ms||{}, q=s.queue_ms||{}, t=s.trunk_ms||[], c=s.counters||{};
+ const entry=n.role==='iran', low=n.mode==='latency';
+ const tiles=[
+ [entry?tr('اولین پاسخ در ورودی','Entry first response'):tr('اولین پاسخ اینباند','Inbound first response'),r.n?ms(r.p50):'—',r.n?'p95 '+ms(r.p95)+' · n='+r.n:tr('منتظر اتصال تازه','Waiting for new TCP traffic')],
+ [tr('اتصال‌های TLS','TLS connections'),t.length?fmt(t[0])+' – '+ms(t.at(-1)):'—',t.length?tr('کمترین تا بیشترین RTT','Fastest to slowest RTT'):tr('نیاز به پروفایل چنداتصالی','Multiplexed profiles only')]];
+ if(low){
+ tiles.push([tr('انتظار در صف ارسال','Send queue wait'),q.n?ms(q.p95):'—','p95 · '+fmt(s.queued_bytes/1024)+' KiB '+tr('در صف','queued')],
+ [tr('پیام‌های در اولویت','Priority frames'),fmt(s.ts?c.priority_frames||0:null,0),fmt(s.ts?(c.alt_early||0)+(c.pulse_early||0):null,0)+' '+tr('تحویل زودتر','early deliveries')]);
+ if(entry)tiles.push([tr('انتخاب اتصال سریع‌تر','Slower links avoided'),s.ts?fmt(c.avoided_slow||0,0)+' / '+fmt(c.assigned||0,0):'—',tr('اختلاف امتیاز بیش از ۱۰','Score gap over 10')])
+ }
+ const note=entry?tr('از اولین دادهٔ کاربر روی سرور داخل تا اولین بایت برگشتی. زمان گوشی را در تست موبایل مقایسه کنید.','Entry measures the first request bytes to the first reply at this server. Compare phone measurements separately.'):tr('از ارسال داده به اینباند تا اولین بایت پاسخ آن. برای تأخیر کاربر، پنل داخل را ببینید.','Inbound time runs from local delivery to the first reply. Client RTT is available on the Iran entry.');
+ return `<section class="card analyzer"><div class="row"><h2>${icon("route")}${tr('تحلیل تأخیر','Latency analyzer')}</h2><span class="tag">${tr('۶۰ ثانیهٔ اخیر · زمان‌ها','TIMINGS · LAST 60 S')}</span></div><div class="breakdown">${tiles.map(([label,value,extra])=>`<div><small>${e(label)}</small><strong class="number">${e(value)}</strong><span class="hint">${e(extra)}</span></div>`).join('')}</div><div class="hint">${note}</div></section>`
 }
 function render(){
  if(!$('pick'))return;
@@ -154,7 +168,7 @@ function render(){
  if(a.at(-1)?.since!==s.since)a.length=0;
  a.push(s);if(a.length>60)a.shift();samples.set(n.name,a)}
  const cards=[
- [tr('کاربر تا داخل','Client RTT'),fmt(s.client_rtt),'ms',tr('میانهٔ TCP در ۳۰ ثانیه','30s TCP median · entry')],
+ [tr('کاربر تا داخل','Client RTT'),fmt(s.client_rtt),'ms',n.role==='iran'?tr('میانهٔ TCP در ۳۰ ثانیه','30s TCP median · entry'):tr('قابل مشاهده روی داخل','View on Iran entry')],
  [tr('تأخیر تونل','Tunnel RTT'),fmt(r[0]??t.p50_ms),'ms',r.length?tr('سریع‌ترین اتصال پایدار','Fastest persistent socket'):'TLS p50'],
  [tr('افت UDP','UDP loss'),fmt(u.loss_pct),'%',tr('نوسان','Jitter')+' '+ms(u.jitter_ms)],
  [tr('مبدأهای فعال','Active IPs'),fmt(s.source_ips,0),'',fmt(s.active_tcp,0)+' TCP · '+fmt(s.udp_flows,0)+' UDP']];
@@ -162,7 +176,7 @@ function render(){
  $('details').innerHTML=`<div class="stats">${cards.map(([title,v,unitName,help],i)=>`<div class="card"><div class="metrichead"><span class="badge">${icon(["phone","route","loss","users"][i])}</span><small>${title}</small></div><div class="row datum"><div class="value">${unit(v,unitName)}</div>${spark(a,i)}</div><div class="hint" ${help.includes('TCP ·')?'dir="ltr"':''}>${e(help)}</div></div>`).join('')}</div>
  <div class="grid"><section class="card"><div class="row"><h2>${icon("chart")}${tr('ترافیک زنده','Live traffic')}</h2><div class="legend"><b class="mint">↓ ${fmt(down,3)} Mbps</b><b class="blue">↑ ${fmt(up,3)} Mbps</b></div></div>${s.ts?graph(a):`<p class="hint">${tr('دادهٔ تازه‌ای نیست. وضعیت سرویس را بررسی کنید.','No fresh data. Check service status.')}</p>`}</section>
  <section class="card"><div class="row"><h2>${icon("route")}${tr('کیفیت مسیر','Path quality')}</h2><span class="chip ${!s.ts||s.game_path==='offline'?'dim':''}">${e(s.game_path||(s.ts?'TCP':'—'))}</span></div>
- <dl>${lines.map(([k,v])=>`<div><dt>${k}</dt><dd class="number">${e(v)}</dd></div>`).join('')}</dl></section></div>`;
+ <dl>${lines.map(([k,v])=>`<div><dt>${k}</dt><dd class="number">${e(v)}</dd></div>`).join('')}</dl></section></div>${analyzer(n)}`;
  historyView()
 }
 function dialog(title,content){
@@ -193,6 +207,7 @@ function editor(n){
  <label>${tr('پورت‌های عمومی و مقصد','Forwarded ports')}<input id="ports" value="${n?e(textPorts(n)):'443'}"></label>
  <small dir="ltr">443,8443=2096,9000-9002</small>
  <label>${tr('پروفایل','Profile')}<select id="mode">${modes.map(x=>`<option value="${x}">${x.toUpperCase()}</option>`).join('')}</select></label></div>
+ <p class="hint">${tr('برای Latency نسخهٔ ۰٫۶ را روی هر دو سرور نصب کنید و با ۴ اتصال شروع کنید.','Latency needs 0.6 on both hosts. Start with four connections.')}</p>
  <p class="hint">${tr('تنظیمات دو سرور باید هماهنگ باشند. تغییرات اتصال‌های جاری را قطع می‌کند. پورت پنل یا SSH را فوروارد نکنید.','Match both nodes. Edits restart this tunnel. Never forward admin or SSH ports.')}</p>
  <button class="primary" id="apply"></button></form>`);
  $('role').value=n?.role||'iran';$('mode').value=n?.mode||'smart';

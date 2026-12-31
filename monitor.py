@@ -1,4 +1,5 @@
 """Aggregate local traffic and Linux RTT estimates. Client addresses stay in memory."""
+from latency import Samples
 import os
 import socket
 import statistics
@@ -29,6 +30,7 @@ class Meter:
         self.sources = Counter()
         self.writers = set()
         self.samples = deque(maxlen=256)
+        self.response = Samples()
         self.start = time.time()
 
     def observe(self,w):
@@ -74,6 +76,7 @@ class Meter:
             sources.update(addr[0] for (_,addr),f in game.clients.items() if now-f.last<30)
         return dict(up=self.up,down=self.down,up_mbps=round((self.up-u)*8/dt/1e6,3),
                     down_mbps=round((self.down-d)*8/dt/1e6,3),since=self.start,
+                    response_ms=self.response.report(),
                     client_rtt=round(statistics.median(rtts),2) if rtts else None,
                     source_ips=len(sources) if self.iran else None,ts=time.time())
 

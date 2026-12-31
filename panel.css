@@ -96,3 +96,14 @@ dialog{padding:25px}.login h1{font-weight:750}.tag{font-weight:600}
 #font,#lang{min-height:36px;padding:6px 10px}#lang{font-size:14px}.sample{margin-block:15px}
 @media(max-width:1080px){.bar{gap:10px}.bar #live{display:none}}
 @media(max-width:560px){.bar .tools{gap:5px}.bar #exit span{display:none}.bar #lang{font-size:13px}.bar nav{display:flex;gap:2px}.bar nav:empty{display:none}[lang=fa] .stats .hint{font-size:12px}[lang=fa] nav a{font-size:13px}}
+
+.analyzer{margin-bottom:16px}
+.breakdown{display:grid;grid-template-columns:repeat(auto-fit,minmax(176px,1fr));gap:16px;margin:16px 0}
+.breakdown>div{border-inline-start:2px solid #334762;padding-inline-start:12px;min-width:0}
+.breakdown>div:first-child{border-color:#46dfb2}
+.breakdown strong{font-size:18px;display:block;line-height:1.5;margin-block:5px}
+[dir=rtl] .breakdown strong{text-align:right}
+.breakdown .hint{font-size:12px}
+#history dl div{flex-wrap:wrap}
+#history dd{font-size:13px;overflow-wrap:anywhere}
+@media(max-width:560px){.breakdown{grid-template-columns:repeat(2,minmax(0,1fr));gap:15px 10px}.breakdown strong{font-size:14px}.breakdown>div{padding-inline-start:8px}.analyzer .tag{font-size:10px}}

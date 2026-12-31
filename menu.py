@@ -19,7 +19,7 @@ ROOT = Path("/etc/ravan")
 CONFIG = ROOT/"config.json"
 UNIT = "ravan.service"
 PREFIX = "ravan://"
-MODES = ("tcp","auto","game","speed","pulse","smart")
+MODES = ("tcp","auto","game","speed","pulse","smart","latency")
 
 
 FA = False
@@ -137,15 +137,16 @@ def profile():
     print(tr("1 TCP only   2 Auto TCP+UDP   3 Game TCP+UDP   4 Speed TCP+UDP","۱ فقط TCP    ۲ خودکار    ۳ بازی    ۴ سرعت"))
     print(tr("5 Pulse (experimental) - shared reverse TLS trunks + early UDP copies for TCP","۵ پالس · اتصال اشتراکی با تحویل زودتر داده‌های کوچک"))
     print(tr("6 Smart - adaptive Pulse with automatic UDP policy","۶ هوشمند · انتخاب خودکار سیاست UDP"))
+    print(tr("7 Latency - adaptive TLS connections, short frame priority and UDP racing","۷ تأخیر کم · انتخاب اتصال، اولویت بسته‌های کوچک و ارسال هم‌زمان UDP"))
     mode = MODES[int_choice(input(tr("Profile [6]: ","پروفایل [6] > ")) or "6")-1]
-    pool = (int(input(tr("Persistent TLS trunks 1..64 [4]: ","تعداد اتصال پایدار از ۱ تا ۶۴ [4] > ")) or 4) if mode in ("pulse","smart")
+    pool = (int(input(tr("Persistent TLS trunks 1..64 [4]: ","تعداد اتصال پایدار از ۱ تا ۶۴ [4] > ")) or 4) if mode in ("pulse","smart","latency")
             else int(input(tr("Warm TCP connections 1..64 [8]: ","تعداد اتصال آماده از ۱ تا ۶۴ [8] > ")) or 8))
     return mode, pool
 
 
 def int_choice(s):
-    if s not in ("1","2","3","4","5","6"):
-        raise ValueError("Choose 1..6")
+    if s not in ("1","2","3","4","5","6","7"):
+        raise ValueError("Choose 1..7")
     return int(s)
 
 
@@ -233,7 +234,7 @@ def draw():
         print("  "+ink("▀"*(33 if width<70 else 66),"38;5;88")+"  "+ink("RV",white))
     else:
         print(ink("  R A V A N",red))
-    print(ink("  RAVAN   ",white)+ink("v0.5   ",red)+ink(tr("REVERSE TUNNEL  /  CONTROL","کنترل تونل معکوس"),grey))
+    print(ink("  RAVAN   ",white)+ink("v0.6   ",red)+ink(tr("REVERSE TUNNEL  /  CONTROL","کنترل تونل معکوس"),grey))
     items = [
         ("PAIR",[(1,"Setup Iran","public ports and pairing link"),
                  (2,"Setup Kharej","connect to an Iran entry")]),
@@ -245,7 +246,7 @@ def draw():
                     (12,"Latency test","client TCP and tunnel RTT")]),
         ("MANAGE",[(6,"Restart","reconnect the primary tunnel"),(7,"Stop","stop forwarding"),
                   (8,"Start","bring the tunnel online"),(9,"Remove pair","delete primary credentials"),
-                  (10,"Change profile","Smart, Pulse, Game, Speed, Auto, TCP"),
+                  (10,"Change profile","Latency, Smart, Pulse, Game, Speed, Auto, TCP"),
                   (0,"Exit","keep services running")])]
     if FA:
         items = [
@@ -266,7 +267,7 @@ def draw():
 
 
 def latency():
-    from panel import names, read_status
+    from panel import names, read_status, config
     nodes = names()
     if not nodes:
         print(tr("No local tunnel configured.","تونلی روی این سرور تنظیم نشده است."))
@@ -275,14 +276,20 @@ def latency():
     if name not in nodes:
         raise ValueError("Unknown tunnel")
     print(tr("Run v2rayNG Real Delay now. Values below are segment estimates in ms.","تست تأخیر واقعی را در گوشی بزنید. تأخیر هر بخش به میلی‌ثانیه است."))
+    config_role = config(name)['role']
     for _ in range(10):
         sample = read_status(name)
         if not sample:
             print(tr("No fresh telemetry. Update and restart this tunnel.","اطلاعات تازه در دسترس نیست. تونل را به‌روز و مجدد اجرا کنید."))
             return
+        response = sample.get("response_ms",{})
+        queue = sample.get("queue_ms",{})
         print("Client TCP",sample.get("client_rtt") or "-", "| Trunks",sample.get("trunk_ms") or "-",
               "| UDP",sample.get("udp",{}).get("p50_ms","-"),
               "| TLS",sample.get("tls",{}).get("p50_ms","-"))
+        print("Entry reply" if config_role=="iran" else "Inbound reply",
+              response.get("p50","-"),"/",response.get("p95","-"),"ms (p50/p95), n =",response.get("n",0),
+              "| Queue p95",queue.get("p95","-"),"ms")
         time.sleep(1)
 
 

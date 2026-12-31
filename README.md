@@ -4,7 +4,7 @@
 
 Ravan forwards user-selected ports to an existing service on a second host. The host running 3x-ui opens all inter-server connections. Keep authentication, subscriptions, client links and inbound settings in your panel.
 
-> **0.5 preview** · Smart and Pulse tested with V2Ray on Windows loopback. Linux service deployment still needs verification. No public-route comparison or independent security audit yet. Try an unused port before moving users.
+> **0.6 preview** · Latency tested with V2Fly and Xray clients on Windows loopback. Linux service deployment still needs verification. No public-route comparison or independent security audit yet. Try an unused port before moving users.
 
 ```mermaid
 flowchart LR
@@ -29,6 +29,12 @@ Create and manage up to 24 local tunnels, change port mappings, see payload rate
 
 [Mobile](docs/mobile.png) · [Persian](docs/persian.png) · [Monitoring and login](docs/console.md) · [Test procedure](docs/testing.md)
 
+## [Latency · profile 7](docs/latency.md)
+
+For two servers carrying downloads alongside game traffic or short requests, try **10 → 7 → 4** on the primary tunnel on **both** upgraded hosts. The profile scores parallel TLS connections, gives short writes priority with a fairness limit, and bounds extra copies on UDP and alternate TLS connections. It cannot select a different ISP route or move an established TCP stream off a failed connection.
+
+[View the repeatable comparison and setup guide](docs/latency.md). The dashboard shows first response, queue wait and the spread between TLS connections. Record phone Real Delay and game RTT separately. **Compare before switching permanently.** Existing profiles stay available and restarts interrupt active connections.
+
 ## Smart · profile 6
 
 Smart is the default for new pairs. It uses Pulse with adaptive packet copy policies. New streams prefer responsive, less congested TLS trunks. Each side adjusts copying using observed UDP and TLS samples. Smart cannot change geography or guarantee a particular ping. Choose **12** for a live segment test alongside v2rayNG on your phone.
@@ -41,7 +47,7 @@ Pulse carries many TCP streams over fixed reverse TLS trunks. For small reads, a
 
 Local verification covered 32 streams over two trunks, deliberate TLS delay, lost UDP copies, and real V2Ray VLESS and Shadowsocks endpoints. See [test methodology](docs/pulse.md#evidence-and-limits).
 
-Existing installations keep their selected profile. Update both nodes and choose menu **10** on each to change the profile without rotating keys. Restarts disconnect users. For Pulse or Smart, use the same trunk count on both hosts and check `trunks` in Status.
+Existing installations keep their selected profile. Update both nodes and choose menu **10** on each to change the profile without rotating keys. Restarts disconnect users. For Latency, Pulse or Smart, use the same trunk count on both hosts and check `trunks` in Status.
 
 ## Other profiles and native UDP
 
@@ -68,7 +74,7 @@ Open the menu again with `sudo ravan`. For offline installation, copy the [sourc
 2. **Kharej → 2**. Paste the private `ravan://` link into the hidden prompt. Verify all destinations before confirming. This link contains a reusable credential. A private key never needs to leave Iran.
 3. **3x-ui on Kharej**. Create an authenticated inbound on the target port. Bind to loopback when possible. Keep the panel admin port separate.
 4. **Client**. Import the panel link and set its server address to Iran and port to the public forwarded port. Preserve credentials, server name and transport settings.
-5. **Iran → 3**. Look for `trunks` (Pulse or Smart) or `warm` above zero and, for a UDP profile, `game_path`. See [testing and diagnostics](docs/testing.md).
+5. **Iran → 3**. Look for `trunks` (Latency, Pulse or Smart) or `warm` above zero and, for a UDP profile, `game_path`. See [testing and diagnostics](docs/testing.md).
 
 | Entry in Forwarded ports | Iran | Kharej loopback |
 |---|---|---|
@@ -82,7 +88,7 @@ Both prompts are editable. The defaults are 24443 for the tunnel and 443 for for
 
 ### Firewall and deployment
 
-Allow the selected public ports on Iran from intended clients. Restrict the Iran tunnel port to the Kharej egress IP where possible. Use TCP for all profiles and add UDP for Auto, Game, Speed, Pulse and Smart. Kharej initiates outbound traffic. The installer leaves firewall rules, sysctls, SSH, Xray and 3x-ui unchanged.
+Allow the selected public ports on Iran from intended clients. Restrict the Iran tunnel port to the Kharej egress IP where possible. Use TCP for all profiles and add UDP for Auto, Game, Speed, Pulse, Smart and Latency. Kharej initiates outbound traffic. The installer leaves firewall rules, sysctls, SSH, Xray and 3x-ui unchanged.
 
 The service runs as `ravan-tunnel`. The menu runs as root. Review [security, limits and removal](docs/design.md) before deployment.
 

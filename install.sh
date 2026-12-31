@@ -17,7 +17,7 @@ elif [[ "$(id -gn ravan-tunnel)" != ravan-tunnel || "$(id -u ravan-tunnel)" == 0
 fi
 install -d -m 755 /opt/ravan
 install -d -m 700 /etc/ravan
-install -m 644 game.py pulse.py ravan.py monitor.py menu.py public_panel.py gateway.py panel.py panel.html panel.css panel.js /opt/ravan/
+install -m 644 game.py pulse.py ravan.py monitor.py latency.py menu.py public_panel.py gateway.py panel.py panel.html panel.css panel.js /opt/ravan/
 install -m 644 geist.woff2 geist-mono.woff2 geist-LICENSE.txt geist-mono-LICENSE.txt /opt/ravan/
 install -m 644 ravan.service /etc/systemd/system/ravan.service
 install -m 644 ravan@.service /etc/systemd/system/ravan@.service

@@ -34,10 +34,26 @@ async def pipe(local, link, meter):
     lr,lw = local
     r,w = link
     tune(lw)
+    started = None
+    responded = False
+
+    def observe(local):
+        nonlocal started,responded
+        if responded:
+            return
+        if local==meter.iran:
+            if started is None:
+                started = time.monotonic()
+        else:
+            responded = True
+            if started is not None:
+                meter.response.add(time.monotonic()-started)
 
     async def up():
         while True:
             data = await lr.read(65535)
+            if data:
+                observe(True)
             meter.local_read(len(data))
             w.write(struct.pack("!H",len(data))+data)
             await w.drain()
@@ -50,7 +66,9 @@ async def pipe(local, link, meter):
             if not n:
                 lw.write_eof()
                 return
-            lw.write(await r.readexactly(n))
+            data = await r.readexactly(n)
+            observe(False)
+            lw.write(data)
             meter.remote_read(n)
             await lw.drain()
 
@@ -75,7 +93,8 @@ class Tunnel:
         self.meter = Meter(self.iran)
         if self.udp:
             self.udp.meter = self.meter
-        self.pulse = Pulse(self.iran, self.ports, self.udp) if c["mode"] in ("pulse","smart") else None
+        self.pulse = Pulse(self.iran, self.ports, self.udp) if c["mode"] in ("pulse","smart","latency") else None
+        self.hello = b"RV3L" if c["mode"]=="latency" else b"RV2P"
         self.token = bytes.fromhex(c["token"])
         self.ready = aio.Queue(maxsize=c["pool"]*2)
         self.active = self.failed = self.waiting = 0
@@ -105,7 +124,7 @@ class Tunnel:
                 return
             if hello[:4]==b"RV1G" and self.udp:
                 await self.udp.session(r,w)
-            elif hello[:4]==b"RV2P" and self.pulse:
+            elif hello[:4]==self.hello and self.pulse:
                 if len(self.pulse.trunks) < self.c["pool"] * 2:
                     await self.pulse.attach(r,w)
             elif hello[:4]==b"RV1T" and not self.pulse and not self.ready.full():
@@ -182,7 +201,7 @@ class Tunnel:
                 cert = w.get_extra_info("ssl_object").getpeercert(binary_form=True)
                 if not secrets.compare_digest(hashlib.sha256(cert).hexdigest(),self.c["pin"]):
                     raise OSError("certificate mismatch")
-                w.write((b"RV1G" if is_game else b"RV2P" if self.pulse else b"RV1T")+self.token)
+                w.write((b"RV1G" if is_game else self.hello if self.pulse else b"RV1T")+self.token)
                 await w.drain()
                 if is_game:
                     await self.udp.session(r,w)
@@ -234,6 +253,9 @@ class Tunnel:
         if self.pulse:
             return dict(role=self.c["role"],mode=self.c["mode"],trunks=len(self.pulse.trunks),
                         trunk_ms=self.pulse.times(),
+                        queue_ms=self.pulse.waits.report(),
+                        queued_bytes=sum(t.scheduler.queued+t.writer.transport.get_write_buffer_size()
+                                         for t in self.pulse.trunks if t.scheduler),
                         active_tcp=len(self.pulse.streams),errors=self.failed,**self.udp.status())
         return dict(role=self.c["role"],trunk_ms=rtts,active_tcp=self.active,errors=self.failed,
                     warm=self.ready.qsize() if self.iran else None,
